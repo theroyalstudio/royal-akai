@@ -48,52 +48,102 @@ export async function deleteSample(key) {
   return new Promise((res) => { const tx = d.transaction(SAMPLE_STORE, "readwrite"); tx.objectStore(SAMPLE_STORE).delete(key); tx.oncomplete = res; tx.onerror = res; });
 }
 
+// Mic recording captures raw samples with an AudioWorklet (no codecs), so it works the
+// same in Safari, Chrome and on the Mac.
+const GRAB = `
+class Grab extends AudioWorkletProcessor {
+  constructor() { super(); this.on = true; this.port.onmessage = () => { this.on = false; }; }
+  process(inputs) {
+    const i = inputs[0];
+    if (this.on && i && i.length) this.port.postMessage(i[0].slice(0));
+    return this.on;
+  }
+}
+registerProcessor('grab', Grab);
+`;
+let grabReady = null;
+
 export class Recorder {
-  constructor(ctx) { this.ctx = ctx; this.stream = null; this.rec = null; }
+  constructor(ctx) { this.ctx = ctx; this.stream = null; this.chunks = []; this.peak = 0; }
 
   async start() {
+    if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error("no mic api"), { name: "NotSupportedError" });
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
-    const types = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", ""];
-    const type = types.find((t) => !t || (window.MediaRecorder && MediaRecorder.isTypeSupported(t)));
-    this.chunks = [];
-    this.rec = new MediaRecorder(this.stream, type ? { mimeType: type } : undefined);
-    this.rec.ondataavailable = (e) => e.data.size && this.chunks.push(e.data);
-    this.rec.start();
-    this.startedAt = performance.now();
-    // live level for the meter
+    grabReady ||= this.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([GRAB], { type: "application/javascript" })));
+    await grabReady;
     this.src = this.ctx.createMediaStreamSource(this.stream);
-    this.an = this.ctx.createAnalyser(); this.an.fftSize = 512;
-    this.src.connect(this.an);
+    this.node = new AudioWorkletNode(this.ctx, "grab", { numberOfOutputs: 0 });
+    this.node.port.onmessage = (e) => {
+      this.chunks.push(e.data);
+      let m = 0; for (const x of e.data) m = Math.max(m, Math.abs(x)); this.peak = m;
+    };
+    this.src.connect(this.node);
+    this.startedAt = performance.now();
   }
 
-  level() {
-    if (!this.an) return 0;
-    const d = new Float32Array(this.an.fftSize); this.an.getFloatTimeDomainData(d);
-    let m = 0; for (const x of d) m = Math.max(m, Math.abs(x)); return m;
-  }
+  level() { return this.peak; }
 
-  stop() {
-    return new Promise((res, rej) => {
-      if (!this.rec) return rej(new Error("not recording"));
-      this.rec.onstop = async () => {
-        try {
-          const blob = new Blob(this.chunks, { type: this.rec.mimeType });
-          const buf = await decode(this.ctx, await blob.arrayBuffer());
-          res(buf);
-        } catch (e) { rej(e); }
-        finally { this.release(); }
-      };
-      this.rec.stop();
-    });
+  async stop() {
+    this.node?.port.postMessage("stop");
+    const len = this.chunks.reduce((a, c) => a + c.length, 0);
+    this.release();
+    if (!len) throw new Error("nothing recorded");
+    const b = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = b.getChannelData(0);
+    let o = 0; for (const c of this.chunks) { d.set(c, o); o += c.length; }
+    this.chunks = [];
+    return b;
   }
 
   release() {
     try { this.src?.disconnect(); } catch {}
     this.stream?.getTracks().forEach((t) => t.stop());
-    this.stream = null; this.rec = null; this.an = null;
+    this.stream = null; this.node = null;
   }
+}
+
+export function micError(e) {
+  if (location.protocol !== "https:" && location.hostname !== "localhost") return "The mic needs the https address";
+  if (window.self !== window.top) return "The mic is blocked in this preview. Open the real site";
+  if (e?.name === "NotAllowedError") return "Mic blocked. Allow it for this site in settings";
+  if (e?.name === "NotFoundError") return "No microphone found";
+  if (e?.name === "NotSupportedError") return "This browser can't record";
+  return "Can't record: " + (e?.message || e);
+}
+
+// Sound from a video (or any file the browser can play but not decode directly):
+// play it silently through Web Audio and capture what comes out. Up to maxSec seconds.
+export function extractByPlaying(ctx, file, onProgress, maxSec = 60) {
+  return new Promise(async (res, rej) => {
+    const url = URL.createObjectURL(file);
+    const v = document.createElement(file.type.startsWith("video") ? "video" : "audio");
+    v.src = url; v.playsInline = true; v.preload = "auto"; v.setAttribute("playsinline", "");
+    const done = (err, buf) => { try { v.pause(); } catch {} URL.revokeObjectURL(url); err ? rej(err) : res(buf); };
+    v.onerror = () => done(new Error("can't open file"));
+    try {
+      grabReady ||= ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([GRAB], { type: "application/javascript" })));
+      await grabReady;
+      await new Promise((r, j) => { v.onloadedmetadata = r; setTimeout(() => j(new Error("timeout")), 8000); });
+      const s = ctx.createMediaElementSource(v);
+      const node = new AudioWorkletNode(ctx, "grab", { numberOfOutputs: 0 });
+      const chunks = [];
+      node.port.onmessage = (e) => chunks.push(e.data);
+      s.connect(node);
+      const total = Math.min(maxSec, v.duration || maxSec);
+      const finish = () => {
+        node.port.postMessage("stop"); s.disconnect();
+        const len = chunks.reduce((a, c) => a + c.length, 0);
+        if (!len) return done(new Error("no sound in file"));
+        const b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0);
+        let o = 0; for (const c of chunks) { d.set(c, o); o += c.length; }
+        done(null, b);
+      };
+      v.ontimeupdate = () => { onProgress?.(v.currentTime / total); if (v.currentTime >= total) finish(); };
+      v.onended = finish;
+      await v.play();
+    } catch (e) { done(e); }
+  });
 }
 
 export function decode(ctx, ab) {
@@ -134,22 +184,23 @@ export function crop(ctx, buf, s, e) {
   return out;
 }
 
-export function drawWave(canvas, buf, s, e, color) {
+export function drawWave(canvas, buf, s, e, color, vs = 0, ve = 1) {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   canvas.width = w * dpr; canvas.height = h * dpr;
   const g = canvas.getContext("2d"); g.scale(dpr, dpr);
   g.clearRect(0, 0, w, h);
   if (!buf) return;
-  const d = buf.getChannelData(0), step = d.length / w;
+  const d = buf.getChannelData(0), step = (d.length * (ve - vs)) / w, off = d.length * vs;
+  const stride = Math.max(1, Math.floor(step / 64));
   for (let x = 0; x < w; x++) {
     let mn = 1, mx = -1;
-    const i0 = Math.floor(x * step), i1 = Math.floor((x + 1) * step);
-    for (let i = i0; i < i1; i += 4) { const v = d[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
-    const inside = x / w >= s && x / w <= e;
-    g.fillStyle = inside ? "#000" : "#c8c8c8";
+    const i0 = Math.floor(off + x * step), i1 = Math.max(i0 + 1, Math.floor(off + (x + 1) * step));
+    for (let i = i0; i < i1; i += stride) { const v = d[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
+    const pos = vs + (x / w) * (ve - vs);
+    const inside = pos >= s && pos <= e;
+    g.fillStyle = inside ? color : "#444";
     g.fillRect(x, h / 2 - (mx * h) / 2, 1, Math.max(1, ((mx - mn) * h) / 2));
   }
-  g.fillStyle = "rgba(255,255,255,.55)";
-  g.fillRect(0, 0, s * w, h); g.fillRect(e * w, 0, w - e * w, h);
+
 }

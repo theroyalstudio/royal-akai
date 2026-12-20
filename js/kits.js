@@ -256,6 +256,62 @@ const vinyl = (o) => render(o.len, (c, out) => {
   bed.connect(filt(c, "lowpass", 900)).connect(gainEnv(c, 1, 0.3, o.len * 0.5, 0, o.len * 0.3)).connect(out);
 });
 
+
+// Ride cymbal: long metallic wash with a bell.
+const ride = (o) => render(o.decay + 0.1, (c, out) => {
+  const mix = c.createGain(); mix.gain.value = 0.2;
+  METAL.forEach((r) => osc(c, "square", (o.base || 60) * r * 1.07).connect(mix));
+  mix.connect(filt(c, "bandpass", 7000, 0.6)).connect(filt(c, "highpass", 4000)).connect(gainEnv(c, 0.8, 0.002, o.decay)).connect(out);
+  const bell = osc(c, "sine", o.bell || 2400);
+  bell.connect(gainEnv(c, 0.25, 0.001, 0.4)).connect(out);
+  src(c, noise(c, o.decay)).connect(filt(c, "highpass", 9000)).connect(gainEnv(c, 0.15, 0.002, o.decay * 0.8)).connect(out);
+});
+
+// Plucked string (Karplus-Strong), for upright and finger bass.
+function pluck(o) {
+  const n = Math.ceil(o.len * SR), b = new AudioBuffer({ length: n, sampleRate: SR, numberOfChannels: 1 });
+  const d = b.getChannelData(0), period = Math.round(SR / o.f), ring = new Float32Array(period);
+  for (let i = 0; i < period; i++) ring[i] = (Math.random() * 2 - 1) * (o.dark ? 0.6 : 1);
+  let k = 0, prev = 0;
+  for (let i = 0; i < n; i++) {
+    const x = ring[k];
+    const y = (o.damp || 0.996) * (0.5 * (x + prev));
+    prev = x; ring[k] = y; d[i] = x; k = (k + 1) % period;
+  }
+  const att = Math.floor(SR * 0.003);
+  for (let i = 0; i < att; i++) d[i] *= i / att;
+  // gentle low-pass for a round, thumby tone
+  let lp = 0; for (let i = 0; i < n; i++) { lp += (o.tone || 0.25) * (d[i] - lp); d[i] = lp; }
+  return Promise.resolve(b);
+}
+
+// A gliding whistle lead (the G-funk kind).
+const whistle = (o) => render(o.len + 0.1, (c, out) => {
+  const s = osc(c, "sine", o.f0);
+  s.frequency.setValueAtTime(o.f0, 0); s.frequency.exponentialRampToValueAtTime(o.f1, o.glide || 0.12);
+  const vib = osc(c, "sine", 6); const vg = c.createGain(); vg.gain.setValueAtTime(0, 0); vg.gain.linearRampToValueAtTime(o.f1 * 0.02, o.len * 0.5);
+  vib.connect(vg).connect(s.frequency);
+  s.connect(gainEnv(c, 0.8, 0.03, o.len * 0.5, 0, o.len * 0.4)).connect(out);
+});
+
+// Sliding 808 for drill: the pitch bends up or down after the hit.
+const slide808 = (o) => render(o.decay + 0.2, (c, out) => {
+  const s = osc(c, "sine", o.f);
+  s.frequency.setValueAtTime(o.f * 2, 0);
+  s.frequency.exponentialRampToValueAtTime(o.f, 0.05);
+  s.frequency.setValueAtTime(o.f, o.at || 0.25);
+  s.frequency.exponentialRampToValueAtTime(o.to, (o.at || 0.25) + 0.12);
+  s.connect(gainEnv(c, 1, 0.003, o.decay, 0, 0.15)).connect(shaper(c, o.drive || 3)).connect(filt(c, "lowpass", 2500)).connect(out);
+});
+
+// Guiro scrape.
+const guiro = (o) => render(o.len + 0.05, (c, out) => {
+  const g = c.createGain(); g.gain.setValueAtTime(0, 0);
+  const ticks = o.ticks || 9;
+  for (let i = 0; i < ticks; i++) { const t = (i / ticks) * o.len; g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.05, t + o.len / ticks * 0.8); }
+  src(c, noise(c, o.len + 0.05)).connect(filt(c, "bandpass", 3500, 2)).connect(g).connect(out);
+});
+
 // ---------- buffer post-processing ----------
 
 function normalize(buf, peak = 0.92) {
@@ -378,7 +434,89 @@ export const KITS = [
       { name: "Drone", make: () => drone({ notes: [33, 40, 45], len: 4 }) },
     ],
   },
+  {
+    id: "jazz", name: "Jazz Dust",
+    pads: [
+      { name: "Soft Kick", make: () => kick({ f0: 110, f1: 52, sweep: 0.06, decay: 0.3, click: 0.1, drive: 1.2, tone: 1200 }) },
+      { name: "Brush", make: () => shaker({ decay: 0.28, attack: 0.04, hp: 2500 }) },
+      { name: "Rim", make: () => rim({ freq: 1500 }) },
+      { name: "Hat", make: () => hat({ decay: 0.06, base: 34, bp: 7000, hp: 5500 }), choke: 1 },
+      { name: "Ride", make: () => ride({ decay: 1.6, base: 58, bell: 2300 }) },
+      { name: "Upright", make: () => pluck({ f: mtof(40), len: 1.2, damp: 0.995, tone: 0.18 }) },
+      { name: "Piano Stab", make: () => chord({ notes: [51, 55, 58, 62, 65], wave: "triangle", detune: 3, cut: 2200, len: 1.1, tine: true }) },
+      { name: "Sax Chop", make: () => vox({ f: 233, f2: 220, len: 0.45, vowels: ["o", "a"], breath: 0.4 }) },
+    ],
+    post: (b) => dust(b, { bits: 11, down: 3, lp: 0.33, crackle: 0.0003 }),
+  },
+  {
+    id: "westcoast", name: "West Coast",
+    pads: [
+      { name: "Kick", make: () => kick({ f0: 130, f1: 46, sweep: 0.06, decay: 0.6, click: 0.3, drive: 1.6, sub: 0.25 }) },
+      { name: "Snare", make: () => snare({ tone: 220, decay: 0.2, hp: 1600, snap: 5000, drive: 1.6 }) },
+      { name: "Clap", make: () => clap({ decay: 0.22, freq: 1150, bursts: [0, 0.01, 0.02, 0.03] }) },
+      { name: "Hat", make: () => hat({ decay: 0.045, base: 42 }), choke: 1 },
+      { name: "Open Hat", make: () => hat({ decay: 0.4, base: 42 }), choke: 1 },
+      { name: "Shaker", make: () => shaker({ decay: 0.09, attack: 0.01 }) },
+      { name: "Whistle", make: () => whistle({ f0: mtof(76), f1: mtof(79), len: 0.9 }) },
+      { name: "Funk Bass", make: () => bass808({ f: mtof(36), decay: 0.6, drive: 4, sweep: 0.02, drop: 1.3 }) },
+    ],
+  },
+  {
+    id: "drill", name: "Drill",
+    pads: [
+      { name: "Kick", make: () => kick({ f0: 200, f1: 55, sweep: 0.03, decay: 0.25, click: 0.8, drive: 3 }) },
+      { name: "Snare", make: () => snare({ tone: 260, decay: 0.15, hp: 2500, snap: 7000, drive: 2.5 }) },
+      { name: "Rim", make: () => rim({ freq: 1900 }) },
+      { name: "Hat", make: () => hat({ decay: 0.025, base: 48, bp: 11500, hp: 9000 }), choke: 1 },
+      { name: "Perc", make: () => tom({ f: 520, decay: 0.08 }) },
+      { name: "808 Up", make: () => slide808({ f: mtof(30), to: mtof(37), decay: 1.4, at: 0.3 }) },
+      { name: "808 Down", make: () => slide808({ f: mtof(37), to: mtof(30), decay: 1.4, at: 0.3 }) },
+      { name: "Dark Pad", make: () => chord({ notes: [49, 52, 56, 61], cut: 900, len: 2.2, attack: 0.3, detune: 12 }) },
+    ],
+  },
+  {
+    id: "phonk", name: "Phonk",
+    pads: [
+      { name: "Kick", make: () => kick({ f0: 170, f1: 48, sweep: 0.05, decay: 0.4, click: 0.6, drive: 5 }) },
+      { name: "Snare", make: () => snare({ tone: 200, decay: 0.2, drive: 4, snap: 4000 }) },
+      { name: "Clap", make: () => clap({ decay: 0.18, freq: 1250 }) },
+      { name: "Hat", make: () => hat({ decay: 0.04, base: 44, noise: 0.4 }), choke: 1 },
+      { name: "Cowbell", make: () => cowbell({ f: 587, decay: 0.45 }) },
+      { name: "Cowbell Lo", make: () => cowbell({ f: 440, decay: 0.45 }) },
+      { name: "Distorted 808", make: () => bass808({ f: mtof(33), decay: 1.2, drive: 7 }) },
+      { name: "Memphis Vox", make: () => vox({ f: 95, f2: 85, len: 0.55, vowels: ["o", "u"], breath: 0.3 }) },
+    ],
+    post: (b) => dust(b, { bits: 9, down: 3, lp: 0.6 }),
+  },
+  {
+    id: "neosoul", name: "Neo Soul",
+    pads: [
+      { name: "Kick", make: () => kick({ f0: 115, f1: 50, sweep: 0.07, decay: 0.4, click: 0.2, drive: 1.5, tone: 1800 }) },
+      { name: "Snare", make: () => snare({ tone: 180, decay: 0.24, noise: 0.7, hp: 1000, snap: 3000, drive: 1.4 }) },
+      { name: "Rim", make: () => rim({ freq: 1550 }) },
+      { name: "Hat", make: () => hat({ decay: 0.05, base: 36, bp: 8500, noise: 0.2 }), choke: 1 },
+      { name: "Shaker", make: () => shaker({ decay: 0.14, attack: 0.03, hp: 4500 }) },
+      { name: "Keys Maj9", make: () => chord({ notes: [53, 57, 60, 64, 67], wave: "sine", detune: 5, cut: 2600, len: 1.6, tine: true }) },
+      { name: "Keys Min9", make: () => chord({ notes: [50, 53, 57, 60, 64], wave: "sine", detune: 5, cut: 2600, len: 1.6, tine: true }) },
+      { name: "Finger Bass", make: () => pluck({ f: mtof(38), len: 1, damp: 0.993, tone: 0.2 }) },
+    ],
+    post: (b) => dust(b, { bits: 12, down: 2, lp: 0.45 }),
+  },
+  {
+    id: "dembow", name: "Dembow",
+    pads: [
+      { name: "Kick", make: () => kick({ f0: 160, f1: 50, sweep: 0.04, decay: 0.35, click: 0.5, drive: 2 }) },
+      { name: "Snare", make: () => snare({ tone: 230, decay: 0.14, hp: 1800, snap: 5500, drive: 1.8 }) },
+      { name: "Clap", make: () => clap({ decay: 0.15, freq: 1300 }) },
+      { name: "Hat", make: () => hat({ decay: 0.04, base: 44 }), choke: 1 },
+      { name: "Timbal Hi", make: () => tom({ f: 380, decay: 0.18 }) },
+      { name: "Timbal Lo", make: () => tom({ f: 260, decay: 0.22 }) },
+      { name: "Guiro", make: () => guiro({ len: 0.22 }) },
+      { name: "Bass", make: () => bass808({ f: mtof(35), decay: 0.7, drive: 2.5 }) },
+    ],
+  },
 ];
+
 
 export async function renderKit(kit) {
   const bufs = await Promise.all(kit.pads.map(async (p) => {

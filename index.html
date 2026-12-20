@@ -5,30 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Royal Akai</title>
 <meta name="description" content="A pocket MPC for the Akai LPD8.">
-<meta name="theme-color" content="#ffffff">
-<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Royal Akai">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=2">
+<link rel="stylesheet" href="app.css?v=3">
 </head>
 <body>
 <div id="app">
   <header class="masthead">
-    <div class="masthead-row">
-      <h1 class="wordmark">Royal Akai</h1>
-      <button id="led" class="update led" type="button"><span class="dot"></span>Midi</button>
-    </div>
-    <div class="status-row">
+    <h1 class="wordmark">Royal Akai</h1>
+    <span class="kitsel">
       <button id="kitPrev" class="update" type="button" aria-label="Previous kit">←</button>
       <button id="kitName" class="update kitname" type="button">Boom Bap</button>
       <button id="kitNext" class="update" type="button" aria-label="Next kit">→</button>
-      <span id="status" class="status" aria-live="polite"></span>
-    </div>
+    </span>
+    <button id="led" class="update led" type="button" aria-label="MIDI"><span class="dot"></span>Midi</button>
   </header>
 
   <nav class="tabs" aria-label="Sections">
@@ -75,7 +72,7 @@
     <section id="tab-sample" class="panel">
       <div class="row">
         <button id="recBtn" type="button" class="opt big">Record</button>
-        <label class="opt big">Load file<input id="fileIn" type="file" accept="audio/*" hidden></label>
+        <label class="opt big">Load<input id="fileIn" type="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.aif,.aiff,.caf,.mov,.mp4" hidden></label>
         <span id="recInfo" class="label right">Ready</span>
       </div>
       <div class="wavewrap">
@@ -86,15 +83,17 @@
       </div>
       <div class="row">
         <button id="prevBtn" type="button" class="opt">Preview</button>
+        <button id="zoomBtn" type="button" class="opt">Zoom</button>
         <button id="trimBtn" type="button" class="opt">Auto trim</button>
         <button id="resetPad" type="button" class="opt">Reset pad</button>
       </div>
       <div class="row"><span class="label">Put on pad</span><span id="assign" class="assign"></span></div>
+      <p class="note">Load takes a sound file, a voice memo or the sound of a video. On iPhone, Load opens Photos (videos) or Files. For a voice memo: in Voice Memos tap ··· then Save to Files, then Load it here.</p>
     </section>
 
     <section id="tab-save" class="panel">
       <h2 class="section-label">Takes</h2>
-      <p class="note">Press <b>Take</b> below the screen, play, press it again. Everything you hear is kept as audio and as MIDI.</p>
+      <p class="note">Press the take button (the white circle), play, press it again. Everything you hear is kept as audio and as MIDI.</p>
       <div class="row">
         <button id="bounce" type="button" class="opt">Bounce <span id="bounceBars">4</span> bars of the sequence</button>
         <button id="bounceMore" type="button" class="opt" aria-label="More bars">+</button>
@@ -126,12 +125,12 @@
   </main>
 
   <section class="transport">
-    <button id="play" type="button" class="cell"><small>Seq</small><b>Play</b></button>
-    <button id="rec" type="button" class="cell"><small>Seq</small><b>Rec</b></button>
-    <div id="bpmDial" class="cell dial"><small>BPM</small><b id="bpmVal">90</b></div>
-    <div id="swingDial" class="cell dial"><small>Swing</small><b id="swingVal">50%</b></div>
-    <button id="tap" type="button" class="cell"><small>Tempo</small><b>Tap</b></button>
-    <button id="take" type="button" class="cell take"><small id="takeTime">Record</small><b>Take</b></button>
+    <button id="play" type="button" class="ic" aria-label="Play"><svg viewBox="0 0 24 24"><path class="pl" d="M7 4.5v15l12.5-7.5z"/><rect class="st" x="6" y="6" width="12" height="12"/></svg></button>
+    <button id="rec" type="button" class="ic rec" aria-label="Record into the sequence"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg></button>
+    <div id="bpmDial" class="dial"><b id="bpmVal">90</b><small>BPM</small></div>
+    <div id="swingDial" class="dial"><b id="swingVal">50%</b><small>Swing</small></div>
+    <button id="tap" type="button" class="dial tapb"><b>Tap</b></button>
+    <button id="take" type="button" class="ic take" aria-label="Record a take"><svg viewBox="0 0 24 24"><circle class="ring" cx="12" cy="12" r="9.5"/><circle class="core" cx="12" cy="12" r="5.5"/></svg><small id="takeTime">Take</small></button>
   </section>
 
   <section id="pads" class="pads"></section>
@@ -148,6 +147,6 @@
 
 <div id="learnBox" class="learnbox" hidden><span id="learnText"></span><button id="learnStop" type="button" class="opt">Done</button></div>
 
-<script type="module" src="js/app.js?v=2"></script>
+<script type="module" src="js/app.js?v=3"></script>
 </body>
 </html>

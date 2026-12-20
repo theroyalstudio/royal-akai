@@ -2,7 +2,7 @@ import { KITS, renderKit, PAD_COLORS } from "./kits.js";
 import { Engine, PARAMS, bpmOf } from "./audio.js";
 import { Midi } from "./midi.js";
 import { Seq } from "./seq.js";
-import { Recorder, saveSample, loadSamples, deleteSample, autoTrim, crop, drawWave, decode } from "./sampler.js";
+import { Recorder, saveSample, loadSamples, deleteSample, autoTrim, crop, drawWave, decode, micError, extractByPlaying } from "./sampler.js";
 import { TakeRecorder, saveTake, listTakes, deleteTake, wavBlob, mp3Blob, takeMidi, patternMidi, shareFile, fileStamp } from "./take.js";
 
 const $ = (s) => document.querySelector(s);
@@ -151,10 +151,10 @@ function buildKnobs() {
       <span class="num">${i + 1}</span>
       <div class="dialk">
         <svg viewBox="0 0 100 100">
-          <path d="${arc(0, 1)}" stroke="#e6e6e6" stroke-width="1" fill="none"/>
+          <path d="${arc(0, 1)}" stroke="#333" stroke-width="1" fill="none"/>
           <path class="va" d="" stroke="${PAD_COLORS[i]}" stroke-width="7" fill="none"/>
-          <circle cx="50" cy="50" r="31" fill="none" stroke="#000" stroke-width="1"/>
-          <line class="tick" x1="50" y1="50" x2="50" y2="22" stroke="#000" stroke-width="1.5"/>
+          <circle cx="50" cy="50" r="31" fill="none" stroke="#fff" stroke-width="1"/>
+          <line class="tick" x1="50" y1="50" x2="50" y2="22" stroke="#fff" stroke-width="1.5"/>
         </svg>
       </div>
       <div class="val"></div>
@@ -217,10 +217,9 @@ function renderTransport() {
   $("#bpmVal").textContent = seq.bpm;
   $("#swingVal").textContent = Math.round(50 + seq.swing * 25) + "%";
   $("#play").classList.toggle("on", seq.playing);
-  $("#play b").textContent = seq.playing ? "Stop" : "Play";
+  $("#play").setAttribute("aria-label", seq.playing ? "Stop" : "Play");
   $("#rec").classList.toggle("on", seq.rec);
   $("#take").classList.toggle("on", takeRec.active);
-  $("#status").textContent = `Pattern ${"ABCD"[seq.cur]}${seq.chain ? " · Chain" : ""}`;
 }
 
 $("#play").addEventListener("click", () => { engine.resume(); seq.playing ? seq.stop() : seq.start(); uiDirty.transport = true; uiDirty.grid = true; });
@@ -495,7 +494,7 @@ function buildKitList() {
   const list = $("#kitList");
   KITS.forEach((k, i) => {
     const li = el("li");
-    li.innerHTML = `<span class="no">${i + 1}</span><div><p class="name">${k.name}</p><p class="meta">${k.pads.map((p) => p.name).join(", ")}</p><span class="sw">${PAD_COLORS.map((c) => `<i style="background:${c}"></i>`).join("")}</span></div><div class="acts"><button type="button">Use</button></div>`;
+    li.innerHTML = `<span class="no">${i + 1}</span><div><p class="name">${k.name}</p><p class="meta">${k.pads.map((p) => p.name).join(", ")}</p></div><div class="acts"><button type="button">Use</button></div>`;
     li.addEventListener("click", () => selectKit(i));
     list.appendChild(li);
   });
@@ -544,11 +543,12 @@ function showTab(name) {
 $(".tabs").addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (b) showTab(b.dataset.tab); });
 
 // ---------- sampler ----------
-const smp = { buf: null, s: 0, e: 1, rec: null, name: "Sample" };
+const smp = { buf: null, s: 0, e: 1, vs: 0, ve: 1, rec: null, name: "Sample" };
 function renderWave() {
-  drawWave($("#wave"), smp.buf, smp.s, smp.e, PAD_COLORS[state.sel]);
-  const w = $(".wavewrap").clientWidth;
-  for (const [h, v] of [["#hStart", smp.s], ["#hEnd", smp.e]]) { $(h).style.display = smp.buf ? "block" : "none"; $(h).style.left = v * w + "px"; }
+  drawWave($("#wave"), smp.buf, smp.s, smp.e, PAD_COLORS[state.sel], smp.vs, smp.ve);
+  const w = $(".wavewrap").clientWidth, toX = (v) => ((v - smp.vs) / (smp.ve - smp.vs)) * w;
+  for (const [h, v] of [["#hStart", smp.s], ["#hEnd", smp.e]]) { const x = toX(v); $(h).style.display = smp.buf && x >= -1 && x <= w + 1 ? "block" : "none"; $(h).style.left = x + "px"; }
+  $("#zoomBtn").textContent = smp.vs > 0 || smp.ve < 1 ? "Full" : "Zoom";
   $("#waveEmpty").style.display = smp.buf ? "none" : "flex";
 }
 
@@ -562,14 +562,17 @@ function buildAssign() {
 }
 
 function setSample(buf, name) {
-  smp.buf = buf; smp.name = name;
+  smp.buf = buf; smp.name = name; smp.vs = 0; smp.ve = 1;
   [smp.s, smp.e] = autoTrim(buf);
-  $("#recInfo").textContent = `${buf.duration.toFixed(2)} s, trimmed`;
+  // long recordings (voice memos, videos): open zoomed on the first sound so trimming is easy
+  if (buf.duration > 8) { smp.e = Math.min(smp.e, smp.s + 4 / buf.duration); smp.vs = Math.max(0, smp.s - 1 / buf.duration); smp.ve = Math.min(1, smp.e + 2 / buf.duration); }
+  $("#recInfo").textContent = `${fmtSec(buf.duration)} loaded`;
   renderWave();
 }
 
 async function assignSample(i) {
   if (!smp.buf) { $("#recInfo").textContent = "Nothing to assign"; return; }
+  if ((smp.e - smp.s) * smp.buf.duration > 30) { $("#recInfo").textContent = "Trim to 30 s or less"; return; }
   const out = crop(engine.ctx, smp.buf, smp.s, smp.e);
   const kit = KITS[state.kit], key = `${kit.id}:${i}`, name = smp.name + " " + (i + 1);
   userSamples[key] = { buf: out, name };
@@ -595,21 +598,35 @@ $("#recBtn").addEventListener("click", async () => {
     smp.rec = new Recorder(engine.ctx);
     await smp.rec.start();
     b.classList.add("live"); b.textContent = "Stop";
-    smp.recT = setTimeout(() => smp.rec && b.click(), 10000);
-  } catch (e) { console.warn(e); smp.rec = null; $("#recInfo").textContent = "No microphone access"; }
+    smp.recT = setTimeout(() => smp.rec && b.click(), 30000);
+  } catch (e) { console.warn(e); smp.rec?.release(); smp.rec = null; $("#recInfo").textContent = micError(e); }
 });
 
 $("#fileIn").addEventListener("change", async (e) => {
-  const f = e.target.files[0]; if (!f) return;
-  try { setSample(await decode(engine.ctx, await f.arrayBuffer()), f.name.replace(/\.[^.]+$/, "").slice(0, 10)); }
-  catch { $("#recInfo").textContent = "Can't read that file"; }
-  e.target.value = "";
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  engine.resume();
+  const name = (f.name || "Sound").replace(/\.[^.]+$/, "").replace(/^(IMG|VID|RPReplay)_?/i, "").slice(0, 10) || "Sound";
+  $("#recInfo").textContent = "Reading…";
+  try { setSample(await decode(engine.ctx, await f.arrayBuffer()), name); return; }
+  catch (err) { console.warn("decode failed, playing it instead", err); }
+  // videos and some formats: play the file silently and capture its sound (up to a minute)
+  try {
+    const buf = await extractByPlaying(engine.ctx, f, (p) => ($("#recInfo").textContent = `Extracting ${Math.round(p * 100)}%`));
+    setSample(buf, name);
+  } catch (err) { console.warn(err); $("#recInfo").textContent = "Can't read that file"; }
 });
 
 $("#prevBtn").addEventListener("click", () => {
   if (!smp.buf) return; engine.resume();
   const s = engine.ctx.createBufferSource(); s.buffer = smp.buf; s.connect(engine.input);
   s.start(0, smp.s * smp.buf.duration, (smp.e - smp.s) * smp.buf.duration);
+});
+function fmtSec(x) { return x >= 60 ? `${Math.floor(x / 60)}:${String(Math.round(x % 60)).padStart(2, "0")}` : `${x.toFixed(1)} s`; }
+$("#zoomBtn").addEventListener("click", () => {
+  if (!smp.buf) return;
+  if (smp.vs > 0 || smp.ve < 1) { smp.vs = 0; smp.ve = 1; }
+  else { const pad = (smp.e - smp.s) * 0.25; smp.vs = Math.max(0, smp.s - pad); smp.ve = Math.min(1, smp.e + pad); }
+  renderWave();
 });
 $("#trimBtn").addEventListener("click", () => { if (smp.buf) { [smp.s, smp.e] = autoTrim(smp.buf); renderWave(); } });
 $("#resetPad").addEventListener("click", async () => {
@@ -626,7 +643,7 @@ for (const [id, which] of [["#hStart", "s"], ["#hEnd", "e"]]) {
   h.addEventListener("pointermove", (e) => {
     if (!h.hasPointerCapture(e.pointerId)) return;
     const r = $(".wavewrap").getBoundingClientRect();
-    const v = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    const v = Math.min(1, Math.max(0, smp.vs + ((e.clientX - r.left) / r.width) * (smp.ve - smp.vs)));
     if (which === "s") smp.s = Math.min(v, smp.e - 0.01); else smp.e = Math.max(v, smp.s + 0.01);
     renderWave();
   });
@@ -713,7 +730,7 @@ function frame() {
   if (uiDirty.midi && $("#tab-midi").classList.contains("on")) { renderMidi(); uiDirty.midi = false; }
   if (smp.rec) $("#recInfo").textContent = `Recording ${((performance.now() - smp.rec.startedAt) / 1000).toFixed(1)} s ${"|".repeat(Math.round(smp.rec.level() * 12))}`;
   const ts = takeRec.seconds;
-  $("#takeTime").textContent = takeRec.active ? `${Math.floor(ts / 60)}:${String(Math.floor(ts % 60)).padStart(2, "0")}` : "Record";
+  $("#takeTime").textContent = takeRec.active ? `${Math.floor(ts / 60)}:${String(Math.floor(ts % 60)).padStart(2, "0")}` : "Take";
   requestAnimationFrame(frame);
 }
 setInterval(() => { if (midi.health() !== $("#led").dataset.h) uiDirty.led = true; }, 300);
