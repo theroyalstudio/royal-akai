@@ -575,6 +575,7 @@ function buildAssign() {
 }
 
 function setSample(buf, name) {
+  stopPreview();
   smp.buf = buf; smp.name = name; smp.vs = 0; smp.ve = 1;
   [smp.s, smp.e] = autoTrim(buf);
   // long recordings (voice memos, videos): open zoomed on the first sound so trimming is easy
@@ -634,10 +635,22 @@ async function loadBlob(f) {
 $("#fileIn").addEventListener("change", loadFile);
 $("#galleryIn").addEventListener("change", loadFile);
 
+// Preview plays only the part between S and E, one at a time; tap again to stop
+let prevSrc = null;
+function stopPreview() {
+  if (!prevSrc) return;
+  try { prevSrc.onended = null; prevSrc.stop(); } catch {}
+  prevSrc = null; $("#prevBtn").textContent = "Preview";
+}
 $("#prevBtn").addEventListener("click", () => {
+  if (prevSrc) return stopPreview();
   if (!smp.buf) return; engine.resume();
-  const s = engine.ctx.createBufferSource(); s.buffer = smp.buf; s.connect(engine.input);
-  s.start(0, smp.s * smp.buf.duration, (smp.e - smp.s) * smp.buf.duration);
+  const c = engine.ctx, s = c.createBufferSource(); s.buffer = smp.buf; s.connect(engine.input);
+  const from = smp.s * smp.buf.duration, len = Math.max(0.02, (smp.e - smp.s) * smp.buf.duration), t = c.currentTime + 0.01;
+  s.start(t, from, len);
+  s.stop(t + len); // some iPhones ignore the length given to start(): stop it ourselves
+  s.onended = () => { if (prevSrc === s) { prevSrc = null; $("#prevBtn").textContent = "Preview"; } };
+  prevSrc = s; $("#prevBtn").textContent = "Stop";
 });
 function fmtSec(x) { return x >= 60 ? `${Math.floor(x / 60)}:${String(Math.round(x % 60)).padStart(2, "0")}` : `${x.toFixed(1)} s`; }
 $("#resetTrim").addEventListener("click", () => { if (smp.buf) { smp.s = 0; smp.e = 1; smp.vs = 0; smp.ve = 1; renderWave(); } });
