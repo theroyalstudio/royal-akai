@@ -1,15 +1,74 @@
-// Royal Akai — song mode: a long backing song (a synth jam, a full track) plays on its own,
-// and what you play on the pads is recorded onto separate tracks that line up with it.
-// The song and its tracks never pass through the pad effects or the take recorder,
-// so each new track holds only what you played. Everything stays in IndexedDB.
+// Royal Akai — song mode: named song projects. Each has a long backing song (a synth jam,
+// a full track) and the tracks you record over it with the pads. The song and its tracks
+// never pass through the pad effects or the take recorder, so each new track holds only
+// what you played. The song and every track have their own live effects: a DJ-style
+// filter, resonance, echo and volume. Everything stays in IndexedDB.
 
 import { decode, extractByPlaying } from "./sampler.js";
+
+const CURRENT = "royalakai.song.current";
+export const FX_DEFAULT = { filter: 0.5, res: 0.15, echo: 0, vol: 0.8 };
+export const FX_KEYS = ["filter", "res", "echo", "vol"];
+
+// ---------- effects ----------
+// filter: below the middle is a low-pass closing down, above it a high-pass opening up
+export function filterLabel(f) {
+  if (f < 0.47) return "LP " + hzStr(lpHz(f));
+  if (f > 0.53) return "HP " + hzStr(hpHz(f));
+  return "Off";
+}
+const lpHz = (f) => 60 * Math.pow(2, (f / 0.47) * 8.3);
+const hpHz = (f) => 20 * Math.pow(2, ((f - 0.53) / 0.47) * 9.2);
+const hzStr = (x) => (x >= 1000 ? (x / 1000).toFixed(x >= 10000 ? 0 : 1) + "k" : Math.round(x) + "");
+
+export function makeChain(ctx, dest) {
+  const input = ctx.createGain();
+  const hp = ctx.createBiquadFilter(); hp.type = "highpass";
+  const lp = ctx.createBiquadFilter(); lp.type = "lowpass";
+  const vol = ctx.createGain();
+  const send = ctx.createGain(), delay = ctx.createDelay(2), fb = ctx.createGain(), tone = ctx.createBiquadFilter();
+  tone.type = "lowpass"; tone.frequency.value = 3500; fb.gain.value = 0.42;
+  input.connect(hp).connect(lp).connect(vol).connect(dest);
+  vol.connect(send).connect(delay).connect(tone).connect(fb).connect(delay);
+  tone.connect(dest);
+  return {
+    input,
+    set(fx, bpm, now) {
+      const at = (p, v) => (now == null ? (p.value = v) : p.setTargetAtTime(v, now, 0.02));
+      const f = fx.filter, q = 0.7 + fx.res * 16;
+      at(lp.frequency, f < 0.47 ? lpHz(f) : 20000); at(lp.Q, f < 0.47 ? q : 0.7);
+      at(hp.frequency, f > 0.53 ? hpHz(f) : 10); at(hp.Q, f > 0.53 ? q : 0.7);
+      at(vol.gain, Math.pow(fx.vol / 0.8, 2));
+      at(send.gain, fx.echo * 0.8);
+      at(delay.delayTime, Math.min(1.9, (60 / (bpm || 90)) * 0.75)); // dotted eighth
+    },
+  };
+}
 
 // ---------- storage ----------
 function db() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open("royalakai-song", 1);
-    r.onupgradeneeded = () => { r.result.createObjectStore("meta"); r.result.createObjectStore("tracks", { keyPath: "id" }); };
+    const r = indexedDB.open("royalakai-song", 2);
+    r.onupgradeneeded = (ev) => {
+      const d = r.result, t = r.transaction;
+      if (!d.objectStoreNames.contains("meta")) d.createObjectStore("meta");
+      if (!d.objectStoreNames.contains("tracks")) d.createObjectStore("tracks", { keyPath: "id" });
+      d.createObjectStore("projects", { keyPath: "id" });
+      if (ev.oldVersion === 1) {
+        // the one song from version 10 becomes the first project
+        t.objectStore("meta").get("song").onsuccess = (e) => {
+          const m = e.target.result;
+          const tracks = t.objectStore("tracks");
+          tracks.getAll().onsuccess = (e2) => {
+            const all = e2.target.result || [];
+            if (!m && !all.length) return;
+            t.objectStore("projects").put({ id: "p1", name: "Song 1", created: Date.now(), songName: m?.name || "", blob: m?.blob || null, fx: { ...FX_DEFAULT, vol: 0.8 * Math.sqrt(m?.level ?? 1) } });
+            for (const tr of all) { tr.projectId = "p1"; tracks.put(tr); }
+            localStorage.setItem(CURRENT, "p1");
+          };
+        };
+      }
+    };
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
   });
 }
@@ -24,27 +83,69 @@ async function tx(store, mode, fn) {
 export class Song {
   constructor(engine) {
     this.e = engine;
-    this.buf = null; this.name = ""; this.blob = null;
+    this.project = null;      // { id, name, created, songName, blob, fx }
+    this.buf = null;
     this.tracks = [];
-    this.level = 1;
     this.playing = false; this.pos = 0; this.t0 = 0;
-    this.srcs = []; this.bufCache = new Map();
+    this.srcs = []; this.bufCache = new Map(); this.chains = new Map();
     this.onEnd = null;
+    this.bpm = 90;
   }
 
   get ctx() { return this.e.ctx; }
+  get name() { return this.project?.songName || ""; }
+  get fx() { return this.project?.fx || FX_DEFAULT; }
   get duration() { return this.buf ? this.buf.duration : 0; }
   get position() { return this.playing ? Math.min(this.duration, this.ctx.currentTime - this.t0) : this.pos; }
-  // song time of an audio-clock time, while playing
   timeAt(t) { return t - this.t0; }
 
-  out() {
-    if (!this.songGain) {
-      this.songGain = this.ctx.createGain(); this.songGain.connect(this.ctx.destination);
-      this.trackGain = this.ctx.createGain(); this.trackGain.connect(this.ctx.destination);
+  // ---------- projects ----------
+  async list() { return ((await tx("projects", "readonly", (st) => st.getAll()).catch(() => [])) || []).sort((a, b) => a.created - b.created); }
+
+  async restore() {
+    await db(); // runs the upgrade from version 10 if needed
+    const all = await this.list();
+    const id = localStorage.getItem(CURRENT);
+    const p = all.find((x) => x.id === id) || all[all.length - 1];
+    if (p) await this.open(p.id); else await this.create("Song 1");
+  }
+
+  async create(name) {
+    const p = { id: "p" + Date.now().toString(36), name, created: Date.now(), songName: "", blob: null, fx: { ...FX_DEFAULT } };
+    await tx("projects", "readwrite", (st) => st.put(p));
+    await this.open(p.id, p);
+    return p;
+  }
+
+  async open(id, given) {
+    this.stop(); this.pos = 0;
+    const p = given || (await tx("projects", "readonly", (st) => st.get(id)));
+    if (!p) return false;
+    p.fx ||= { ...FX_DEFAULT };
+    this.project = p; localStorage.setItem(CURRENT, p.id);
+    this.buf = null; this.peaks = null; this.bufCache.clear(); this.chains.clear();
+    const all = (await tx("tracks", "readonly", (st) => st.getAll()).catch(() => [])) || [];
+    this.tracks = all.filter((t) => t.projectId === p.id).sort((a, b) => a.created - b.created);
+    for (const t of this.tracks) t.fx ||= { ...FX_DEFAULT };
+    if (p.blob) {
+      try { this.buf = await decode(this.ctx, await p.blob.arrayBuffer()); }
+      catch { try { this.buf = await extractByPlaying(this.ctx, p.blob, null, 30 * 60); } catch (e) { console.warn(e); } }
     }
-    this.songGain.gain.value = this.level;
-    return this.songGain;
+    return true;
+  }
+
+  saveProject() { if (this.project) return tx("projects", "readwrite", (st) => st.put(this.project)).catch((e) => console.warn(e)); }
+  async rename(name) { if (!this.project) return; this.project.name = name; await this.saveProject(); }
+
+  async deleteProject() {
+    if (!this.project) return;
+    const id = this.project.id;
+    this.stop();
+    for (const t of this.tracks) await tx("tracks", "readwrite", (st) => st.delete(t.id)).catch(() => {});
+    await tx("projects", "readwrite", (st) => st.delete(id)).catch(() => {});
+    this.project = null; this.tracks = []; this.buf = null;
+    const rest = await this.list();
+    if (rest.length) await this.open(rest[rest.length - 1].id); else await this.create("Song 1");
   }
 
   async load(file, onProgress) {
@@ -53,36 +154,34 @@ export class Song {
     try { buf = await decode(ctx, await file.arrayBuffer()); }
     catch (e) { console.warn("song decode failed, playing it instead", e); buf = await extractByPlaying(ctx, file, onProgress, 30 * 60); }
     this.stop(); this.pos = 0;
-    this.buf = buf; this.blob = file; this.name = (file.name || "Song").replace(/\.[^.]+$/, "");
-    this.peaks = null;
-    await tx("meta", "readwrite", (st) => st.put({ name: this.name, blob: file, level: this.level }, "song")).catch((e) => console.warn(e));
+    this.buf = buf; this.peaks = null;
+    this.project.blob = file; this.project.songName = (file.name || "Song").replace(/\.[^.]+$/, "");
+    await this.saveProject();
   }
 
-  async restore() {
-    const m = await tx("meta", "readonly", (st) => st.get("song")).catch(() => null);
-    this.tracks = ((await tx("tracks", "readonly", (st) => st.getAll()).catch(() => [])) || []).sort((a, b) => a.created - b.created);
-    if (!m) return false;
-    this.level = m.level ?? 1; this.name = m.name; this.blob = m.blob;
-    try { this.buf = await decode(this.ctx, await m.blob.arrayBuffer()); }
-    catch { try { this.buf = await extractByPlaying(this.ctx, m.blob, null, 30 * 60); } catch (e) { console.warn(e); return false; } }
-    return true;
+  // ---------- live effects ----------
+  chain(key) {
+    let c = this.chains.get(key);
+    if (!c) { c = makeChain(this.ctx, this.ctx.destination); this.chains.set(key, c); c.set(this.fxOf(key), this.bpm); }
+    return c;
   }
-
-  saveMeta() { if (this.blob) tx("meta", "readwrite", (st) => st.put({ name: this.name, blob: this.blob, level: this.level }, "song")).catch(() => {}); }
-
-  async remove() {
-    this.stop(); this.buf = null; this.blob = null; this.name = ""; this.pos = 0; this.peaks = null;
-    await tx("meta", "readwrite", (st) => st.delete("song")).catch(() => {});
+  fxOf(key) { return key === "song" ? this.fx : this.tracks.find((t) => t.id === key)?.fx || FX_DEFAULT; }
+  setFx(key, name, v) {
+    const fx = this.fxOf(key); if (fx === FX_DEFAULT) return;
+    fx[name] = Math.min(1, Math.max(0, v));
+    if (this.ctx) this.chain(key).set(fx, this.bpm, this.ctx.currentTime);
+    clearTimeout(this.fxSave); this.fxSave = setTimeout(() => this.saveFx(key), 400);
   }
+  saveFx(key) { if (key === "song") this.saveProject(); else { const t = this.tracks.find((x) => x.id === key); if (t) this.updateTrack(t); } }
+  setBpm(b) { this.bpm = b; if (this.ctx) for (const [k, c] of this.chains) c.set(this.fxOf(k), b, this.ctx.currentTime); }
 
   // ---------- transport ----------
   play(from = this.pos, at = this.ctx.currentTime + 0.06) {
     if (!this.buf) return;
     this.stop(true);
     from = Math.max(0, Math.min(from, this.duration - 0.01));
-    this.out();
     this.t0 = at - from; this.playing = true;
-    const s = this.ctx.createBufferSource(); s.buffer = this.buf; s.connect(this.songGain);
+    const s = this.ctx.createBufferSource(); s.buffer = this.buf; s.connect(this.chain("song").input);
     s.start(at, from);
     s.onended = () => { if (this.srcs[0] === s && this.playing) { this.stop(); this.pos = 0; this.onEnd?.(); } };
     this.srcs = [s];
@@ -91,7 +190,7 @@ export class Song {
 
   startTrack(tr, from, at) {
     const b = this.trackBuffer(tr);
-    const s = this.ctx.createBufferSource(); s.buffer = b; s.connect(this.trackGain);
+    const s = this.ctx.createBufferSource(); s.buffer = b; s.connect(this.chain(tr.id).input);
     const into = from - tr.offset;
     if (into >= b.duration) return;
     if (into >= 0) s.start(at, into); else s.start(at - into, 0);
@@ -122,40 +221,32 @@ export class Song {
 
   // ---------- tracks ----------
   async addTrack(tr) {
+    tr.projectId = this.project.id; tr.fx ||= { ...FX_DEFAULT };
     this.tracks.push(tr);
     try { await tx("tracks", "readwrite", (st) => st.put(tr)); return true; } catch (e) { console.warn(e); return false; }
   }
   async updateTrack(tr) { await tx("tracks", "readwrite", (st) => st.put(tr)).catch(() => {}); }
   async deleteTrack(tr) {
-    this.tracks = this.tracks.filter((t) => t !== tr); this.bufCache.delete(tr.id);
+    this.tracks = this.tracks.filter((t) => t !== tr); this.bufCache.delete(tr.id); this.chains.delete(tr.id);
     await tx("tracks", "readwrite", (st) => st.delete(tr.id)).catch(() => {});
   }
 
-  // a track as audio that starts at 0:00 of the song, so stems line up when dropped at bar 1
-  stem(tr) {
-    const pad = Math.round(tr.offset * tr.sr);
-    const skip = pad < 0 ? -pad * 2 : 0;
-    const pcm = new Int16Array(Math.max(0, pad) * 2 + tr.pcm.length - skip);
-    pcm.set(skip ? tr.pcm.subarray(skip) : tr.pcm, Math.max(0, pad) * 2);
-    return { pcm, sr: tr.sr };
-  }
-
-  // song + every track that isn't muted, rendered faster than real time
-  async mix(onProgress) {
+  // ---------- rendering (faster than real time, effects included) ----------
+  async render({ withSong = true, tracks = this.tracks.filter((t) => !t.muted) } = {}) {
     const sr = this.buf?.sampleRate || this.ctx.sampleRate;
-    let len = this.duration;
-    for (const tr of this.tracks) if (!tr.muted) len = Math.max(len, tr.offset + tr.pcm.length / 2 / tr.sr);
+    let len = withSong ? this.duration : 0;
+    for (const tr of tracks) len = Math.max(len, tr.offset + tr.pcm.length / 2 / tr.sr);
+    if (tracks.some((t) => t.fx.echo > 0.01) || (withSong && this.fx.echo > 0.01)) len += 2; // let echoes ring out
     const oc = new OfflineAudioContext(2, Math.ceil(len * sr) + 1, sr);
-    if (this.buf) {
-      const g = oc.createGain(); g.gain.value = this.level; g.connect(oc.destination);
-      const s = oc.createBufferSource(); s.buffer = this.buf; s.connect(g); s.start(0);
+    if (withSong && this.buf) {
+      const c = makeChain(oc, oc.destination); c.set(this.fx, this.bpm);
+      const s = oc.createBufferSource(); s.buffer = this.buf; s.connect(c.input); s.start(0);
     }
-    for (const tr of this.tracks) {
-      if (tr.muted) continue;
-      const s = oc.createBufferSource(); s.buffer = this.trackBuffer(tr); s.connect(oc.destination);
+    for (const tr of tracks) {
+      const c = makeChain(oc, oc.destination); c.set(tr.fx, this.bpm);
+      const s = oc.createBufferSource(); s.buffer = this.trackBuffer(tr); s.connect(c.input);
       if (tr.offset >= 0) s.start(tr.offset); else s.start(0, -tr.offset);
     }
-    onProgress?.(0.1);
     const out = await oc.startRendering();
     const L = out.getChannelData(0), R = out.numberOfChannels > 1 ? out.getChannelData(1) : L;
     let peak = 0; for (let i = 0; i < L.length; i++) peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));
@@ -164,8 +255,10 @@ export class Song {
     for (let i = 0; i < L.length; i++) { pcm[2 * i] = L[i] * k * 32767; pcm[2 * i + 1] = R[i] * k * 32767; }
     return { pcm, sr };
   }
+  mix() { return this.render(); }
+  // one track with its effects, starting at 0:00 of the song so stems line up at bar 1
+  stem(tr) { return this.render({ withSong: false, tracks: [tr] }); }
 
-  // overview of the song for drawing: max per column
   peaksFor(w) {
     if (!this.buf) return null;
     if (this.peaks?.length === w) return this.peaks;

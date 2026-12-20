@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=12">
+<link rel="stylesheet" href="app.css?v=13">
 </head>
 <body>
 <div id="app">
@@ -103,6 +103,12 @@
 
     <section id="tab-song" class="panel">
       <div class="row">
+        <input id="projName" class="field" type="text" placeholder="Song name" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-label="Song name">
+        <label class="opt kitname">Open<select id="projSel" aria-label="Open a song"></select></label>
+        <button id="projNew" type="button" class="opt">New</button>
+        <button id="projDel" type="button" class="opt">Delete</button>
+      </div>
+      <div class="row">
         <label class="opt big">Load song<input id="songIn" type="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.aif,.aiff,.caf,.flac,.mov,.mp4" hidden></label>
         <span id="songInfo" class="label right">No song</span>
       </div>
@@ -118,8 +124,18 @@
       </div>
       <div class="row">
         <button id="songFollow" type="button" class="opt" aria-pressed="false">Sequence locks to song</button>
-        <button id="songLevel" type="button" class="opt">Song level 100%</button>
-        <button id="songRemove" type="button" class="opt">Remove song</button>
+      </div>
+      <h2 class="section-label">Effects on <span id="fxTarget">the song</span></h2>
+      <div class="row fxrow">
+        <div class="dial" data-fx="filter"><b>Off</b><small>Filter</small></div>
+        <div class="dial" data-fx="res"><b>0%</b><small>Reso</small></div>
+        <div class="dial" data-fx="echo"><b>0%</b><small>Echo</small></div>
+        <div class="dial" data-fx="vol"><b>100%</b><small>Volume</small></div>
+      </div>
+      <div class="row">
+        <span id="fxTargets" class="opts"></span>
+        <button id="fxKnobs" type="button" class="opt" aria-pressed="false">LPD8 knobs 1–4 play these</button>
+        <button id="fxReset" type="button" class="opt">Reset</button>
       </div>
       <h2 class="section-label">Tracks</h2>
       <ol id="tracks" class="list"></ol>
@@ -127,6 +143,7 @@
         <button id="mixWav" type="button" class="opt">Mix WAV</button>
         <button id="mixMp3" type="button" class="opt">Mix MP3</button>
       </div>
+      <p class="note">Drag a dial up or down while it plays: the filter closes to the left of the middle and opens from the bottom on the right. Pick the song or a track number to choose what the dials change. With "LPD8 knobs" on, knobs 1 to 4 are filter, reso, echo and volume. Effects are saved and go into the mix and the WAVs.</p>
       <p class="note">Each track's WAV starts at 0:00 of the song, so in Ableton drop the song and every track at bar 1 and they line up. MIDI uses the tempo at the bottom, so set it to the song's tempo first. With "Sequence locks to song" on, the sequence starts in time with the song, counted from 0:00.</p>
     </section>
 
@@ -160,7 +177,7 @@
       <div id="mapView" class="mapview"></div>
       <h2 class="section-label">Activity</h2>
       <div id="monitor" class="monitor"></div>
-      <p class="note">Royal Akai version 12</p>
+      <p class="note">Royal Akai version 13</p>
     </section>
   </main>
 
@@ -179,6 +196,6 @@
 
 <div id="learnBox" class="learnbox" hidden><span id="learnText"></span><button id="learnStop" type="button" class="opt">Done</button></div>
 
-<script type="module" src="js/app.js?v=12"></script>
+<script type="module" src="js/app.js?v=13"></script>
 </body>
 </html>

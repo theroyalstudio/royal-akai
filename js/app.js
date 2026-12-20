@@ -4,7 +4,7 @@ import { Midi } from "./midi.js";
 import { Seq } from "./seq.js";
 import { Recorder, saveSample, loadSamples, deleteSample, autoTrim, crop, drawWave, decode, micError, extractByPlaying } from "./sampler.js";
 import { TakeRecorder, saveTake, listTakes, deleteTake, wavBlob, mp3Blob, takeMidi, patternMidi, midiBlob, shareFile, fileStamp } from "./take.js";
-import { Song } from "./song.js";
+import { Song, FX_KEYS, FX_DEFAULT, filterLabel } from "./song.js";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -81,6 +81,8 @@ function setParam(key, v) {
 }
 
 function turnKnob(i, v) {
+  // song mode: knobs 1-4 can play the effects of the song or a recorded track
+  try { if (songUI.knobs && i < 4 && song.project) { song.setFx(songUI.fx, FX_KEYS[i], v); renderFx(); return; } } catch {}
   setParam(state.knobs[i], v);
   if (engine.ctx) takeRec.cc(i, Math.min(1, Math.max(0, v)), engine.ctx.currentTime);
   knobHit(i);
@@ -89,6 +91,7 @@ function turnKnob(i, v) {
 function setBpm(b) {
   seq.bpm = Math.min(180, Math.max(60, Math.round(b)));
   engine.setBpm(seq.bpm);
+  try { song.setBpm(seq.bpm); } catch {}
   uiDirty.transport = true; uiDirty.knobs = true; save();
 }
 
@@ -774,12 +777,12 @@ $("#pasteCancel").addEventListener("click", () => pasteBox(false));
 
 // ---------- song mode ----------
 const song = new Song(engine);
-const songUI = { rec: false, follow: false, lat: 0, restored: null };
+const songUI = { rec: false, follow: false, lat: 0, restored: null, fx: "song", knobs: localStorage.getItem("royalakai.songknobs") === "1" };
 const fmtT = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
 const TRACK_COLORS = PAD_COLORS;
 
 function songRestore() {
-  songUI.restored ||= song.restore().then((ok) => { renderSong(); renderTracks(); return ok; }).catch((e) => console.warn(e));
+  songUI.restored ||= song.restore().then(() => { song.setBpm(seq.bpm); renderSongAll(); }).catch((e) => console.warn(e));
   return songUI.restored;
 }
 
@@ -791,8 +794,36 @@ function renderSong() {
   $("#songRec").textContent = songUI.rec ? "Stop recording" : "Record track";
   $("#songRec").classList.toggle("live", songUI.rec);
   press($("#songFollow"), songUI.follow);
-  $("#songLevel").textContent = `Song level ${Math.round(song.level * 100)}%`;
   drawSong();
+}
+
+function renderSongAll() { renderProjects(); renderSong(); renderTracks(); renderFx(); }
+
+async function renderProjects() {
+  const all = await song.list();
+  const sel = $("#projSel"); sel.innerHTML = "";
+  for (const p of all) { const o = document.createElement("option"); o.value = p.id; o.textContent = p.name; o.selected = p.id === song.project?.id; sel.appendChild(o); }
+  if (document.activeElement !== $("#projName")) $("#projName").value = song.project?.name || "";
+}
+
+function renderFx() {
+  if (songUI.fx !== "song" && !song.tracks.find((t) => t.id === songUI.fx)) songUI.fx = "song";
+  const fx = song.fxOf(songUI.fx);
+  const k = song.tracks.findIndex((t) => t.id === songUI.fx);
+  $("#fxTarget").textContent = k < 0 ? "the song" : song.tracks[k].name.toLowerCase();
+  for (const d of $$(".fxrow .dial")) {
+    const n = d.dataset.fx, v = fx[n];
+    d.querySelector("b").textContent = n === "filter" ? filterLabel(v) : Math.round((n === "vol" ? v / 0.8 : v) * 100) + "%";
+  }
+  const t = $("#fxTargets"); t.innerHTML = "";
+  const add = (key, label, color) => {
+    const b = el("button", null, label); b.type = "button"; if (color) b.style.color = color;
+    press(b, songUI.fx === key); b.addEventListener("click", () => { songUI.fx = key; renderFx(); renderTracks(); });
+    t.appendChild(b);
+  };
+  add("song", "Song");
+  song.tracks.forEach((tr, i) => add(tr.id, String(i + 1), TRACK_COLORS[i % 8]));
+  press($("#fxKnobs"), songUI.knobs);
 }
 
 function drawSong() {
@@ -818,24 +849,36 @@ function drawSong() {
   g.fillStyle = songUI.rec ? "#ff3b30" : "#fff"; g.fillRect(Math.round(x), 0, 1.5, h);
 }
 
+const stemCache = {};
 function renderTracks() {
   const list = $("#tracks"); list.innerHTML = "";
   if (!song.tracks.length) { list.appendChild(el("li", "empty", "No tracks yet. Press Record track and play the pads.")); return; }
   const base = (song.name || "Song").slice(0, 40);
   song.tracks.forEach((tr, k) => {
-    const li = el("li");
+    const li = el("li", songUI.fx === tr.id ? "sel" : null);
     const end = tr.offset + tr.pcm.length / 2 / tr.sr, hits = tr.events.filter((e) => e.k === "n").length;
     li.innerHTML = `<span class="no" style="color:${TRACK_COLORS[k % 8]}">${k + 1}</span>
       <div><p class="name">${esc(tr.name)}</p><p class="meta">${fmtT(Math.max(0, tr.offset))} to ${fmtT(end)} · ${esc(tr.kit || "")} · ${hits} hits</p></div>
       <div class="acts"></div>`;
     const acts = li.querySelector(".acts");
+    li.querySelector(".name").addEventListener("click", () => { songUI.fx = songUI.fx === tr.id ? "song" : tr.id; renderFx(); renderTracks(); });
     const btn = (label, fn) => { const b = el("button", null, label); b.type = "button"; b.addEventListener("click", () => fn(b)); acts.appendChild(b); return b; };
     btn(tr.muted ? "Unmute" : "Mute", async () => {
       tr.muted = !tr.muted; await song.updateTrack(tr);
       if (song.playing) song.play(song.position);
       renderTracks(); drawSong();
     });
-    btn("WAV", () => shareFile(wavBlob(song.stem(tr)), `${base} ${tr.name}.wav`).then(reportShare));
+    btn(stemCache[tr.id] ? "Share WAV" : "WAV", async (b) => {
+      const fname = `${base} ${tr.name}.wav`;
+      if (stemCache[tr.id]) { const blob = stemCache[tr.id]; delete stemCache[tr.id]; b.textContent = "WAV"; return shareFile(blob, fname).then(reportShare); }
+      b.textContent = "WAV…";
+      try {
+        stemCache[tr.id] = wavBlob(await song.stem(tr));
+        b.textContent = "Share WAV";
+        // phones only open the share sheet straight from a tap: second tap shares
+        if (!navigator.canShare) { const blob = stemCache[tr.id]; delete stemCache[tr.id]; b.textContent = "WAV"; shareFile(blob, fname).then(reportShare); }
+      } catch (e) { console.warn(e); b.textContent = "WAV"; toast("WAV failed"); }
+    });
     btn("MIDI", () => {
       const off = tr.offset;
       const notes = tr.events.filter((e) => e.k === "n").map((e) => ({ ...e, t: Math.max(0, off + e.t) }));
@@ -844,7 +887,7 @@ function renderTracks() {
     });
     btn("Delete", async (b) => {
       if (b.textContent !== "Sure?") { b.textContent = "Sure?"; setTimeout(() => (b.textContent = "Delete"), 2500); return; }
-      await song.deleteTrack(tr); if (song.playing) song.play(song.position); renderTracks(); drawSong();
+      await song.deleteTrack(tr); if (song.playing) song.play(song.position); renderTracks(); renderFx(); drawSong();
     });
     list.appendChild(li);
   });
@@ -862,6 +905,7 @@ async function loadSong(f) {
 }
 
 function songPlay(from) {
+  song.setBpm(seq.bpm);
   song.play(from);
   if (songUI.follow) {
     // start the sequence on the next step of a grid counted from 0:00 of the song
@@ -921,18 +965,31 @@ $("#songFollow").addEventListener("click", () => {
   if (song.playing && !songUI.rec) { if (songUI.follow) songPlay(song.position); else if (seq.playing) seq.stop(); }
   uiDirty.transport = true; renderSong();
 });
-$("#songLevel").addEventListener("click", () => {
-  const L = [1, 0.7, 0.5, 0.3, 0]; song.level = L[(L.indexOf(song.level) + 1) % L.length] ?? 1;
-  if (song.songGain) song.songGain.gain.value = song.level;
-  song.saveMeta(); renderSong();
+// ---------- song projects ----------
+async function leaveSong() { if (songUI.rec) await stopTrack(); songStop(); songUI.fx = "song"; }
+$("#projName").addEventListener("change", async (e) => { await song.rename(e.target.value.trim() || "Untitled"); renderProjects(); });
+$("#projName").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
+$("#projSel").addEventListener("change", async (e) => { await leaveSong(); await song.open(e.target.value); song.setBpm(seq.bpm); renderSongAll(); });
+$("#projNew").addEventListener("click", async () => {
+  await start(); await songRestore(); await leaveSong();
+  const n = (await song.list()).length + 1;
+  await song.create(`Song ${n}`); song.setBpm(seq.bpm); renderSongAll();
+  const f = $("#projName"); f.focus(); f.select();
 });
-$("#songRemove").addEventListener("click", async (e) => {
+$("#projDel").addEventListener("click", async (e) => {
   const b = e.currentTarget;
-  if (b.textContent !== "Sure?") { b.textContent = "Sure?"; setTimeout(() => (b.textContent = "Remove song"), 2500); return; }
-  b.textContent = "Remove song";
-  if (songUI.rec) await stopTrack();
-  songStop(); await song.remove(); renderSong();
+  if (b.textContent !== "Sure?") { b.textContent = "Sure?"; setTimeout(() => (b.textContent = "Delete"), 2500); return; }
+  b.textContent = "Delete";
+  await leaveSong(); await song.deleteProject(); song.setBpm(seq.bpm); renderSongAll(); toast("Song deleted");
 });
+
+// ---------- live effects on the song and tracks ----------
+for (const d of $$(".fxrow .dial")) {
+  const n = d.dataset.fx;
+  dragDial(d, () => song.fxOf(songUI.fx)[n], (v) => { song.setFx(songUI.fx, n, v); renderFx(); }, 0.005);
+}
+$("#fxKnobs").addEventListener("click", () => { songUI.knobs = !songUI.knobs; localStorage.setItem("royalakai.songknobs", songUI.knobs ? "1" : "0"); renderFx(); });
+$("#fxReset").addEventListener("click", () => { for (const k of FX_KEYS) song.setFx(songUI.fx, k, FX_DEFAULT[k]); renderFx(); });
 {
   // touch or drag on the song to move the play position
   const wrap = $(".songwrap");
@@ -1155,4 +1212,4 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !reloaded && !seq.playing && !takeRec.active) { reloaded = true; location.reload(); } });
 }
 
-window.__ra = { engine, seq, midi, state, hit, setParam, selectKit, takeRec, stopTake, song, songUI };
+window.__ra = { engine, seq, midi, state, hit, setParam, selectKit, takeRec, stopTake, song, songUI, turnKnob };

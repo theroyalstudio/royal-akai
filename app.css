@@ -124,6 +124,11 @@ button, label.opt { font: inherit; color: inherit; background: none; border: 0; 
 .pastearea { flex: 1; background: transparent; color: var(--ink); border: 0; border-bottom: 1px solid var(--rule); font: inherit; font-size: 16px; padding: 8px 0; min-height: 22px; max-height: 40px; overflow: hidden; white-space: nowrap; outline: none; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 .songwrap { position: relative; height: 150px; flex: none; background: #0d0d0d; touch-action: none; cursor: pointer; }
 .songwrap canvas { width: 100%; height: 100%; display: block; }
+.fxrow { gap: 4px 12px; flex-wrap: nowrap; }
+.fxrow { justify-content: space-between; }
+.fxrow .dial { flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 0; }
+.fxrow .dial b { min-width: 3.4em; }
+#fxTargets button { min-width: 1.4em; }
 .opt.rec { color: var(--red); }
 body.dropping #app { outline: 1px dashed var(--ink); outline-offset: -6px; }
 .waveempty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px; color: var(--quiet); font-size: 12px; }
