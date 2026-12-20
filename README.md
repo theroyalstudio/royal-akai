@@ -19,12 +19,12 @@ The catch: Safari on iPhone has no Web MIDI, and every iPhone browser uses Safar
 ## Play it on the iPhone 17 Pro
 
 1. Install **MIDIWeb Browser** from the App Store (free).
-2. Plug the LPD8 into the iPhone's USB-C port. It's USB-powered and class-compliant, so no driver or hub is needed. Use a USB-C to Mini-USB cable (LPD8 MK1) or USB-C to USB-B cable (LPD8 MK2), or Apple's USB-C adapter with the LPD8's own cable.
+2. Plug the LPD8 into the iPhone's USB-C port. It's USB-powered and class-compliant, so no driver or hub is needed. Use a cable that goes from the LPD8's USB socket straight to USB-C, or Apple's USB-C to USB adapter with the LPD8's own cable.
 3. In MIDIWeb Browser, open https://theroyalstudio.github.io/royal-akai/ and choose "Open Site as App".
 4. Tap **TAP TO START**. The MIDI light at top right turns green when the LPD8 is found.
 5. Hit the pads. If a pad lights the wrong virtual pad, go to **MIDI → LEARN PADS** and hit pads 1 to 8 in order. Do the same with **LEARN KNOBS**.
 
-If there's no sound: turn the ringer volume up and check that silent mode isn't muting it (Safari ignores the silent switch; some other browsers don't).
+If there's no sound: turn the volume up, and switch off silent mode (Safari plays through it; other browsers may not).
 
 ## The LPD8's MIDI numbers
 
