@@ -1,0 +1,31 @@
+ROYAL AKAI for Ableton (Mac)
+
+EASY WAY
+1. Download "Royal Akai Installer.pkg".
+2. Right-click it and choose Open (it isn't signed by Apple, so a plain double-click is blocked).
+   If the Mac still refuses: System Settings > Privacy & Security > Open Anyway.
+3. In Ableton: Settings > Plug-Ins: turn on "Use Audio Units v2" and/or "Use VST3 Plug-in System Folders", then Rescan.
+
+BY HAND (this zip)
+1. Copy "Royal Akai.vst3" to  ~/Library/Audio/Plug-Ins/VST3/
+   Copy "Royal Akai.component" to  ~/Library/Audio/Plug-Ins/Components/
+2. Open Terminal and paste:
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Royal Akai.vst3" ~/Library/Audio/Plug-Ins/Components/"Royal Akai.component"
+3. Rescan plug-ins in Ableton.
+"Royal Akai.app" is the same instrument without Ableton (open it with right-click > Open).
+
+PLAYING IT WITH THE LPD8
+- Put Royal Akai on a MIDI track and arm the track (or set Monitor to In).
+- Ableton Settings > Link, Tempo & MIDI: LPD8 input, Track = On.
+  If the LPD8 is chosen as a Control Surface there, set that to None so the knobs reach the plug-in.
+- Pads: notes 36-43 (factory setting) play pads 1-8.
+- Knobs: CC 70-77 (LPD8 MK2) or CC 1-8 (MK1) turn knobs 1-8.
+- PROG CHNG + a pad picks a kit.
+- Knobs for Pitch, Start and Decay act on the last pad you hit.
+- Click a knob's name to choose what it controls.
+
+SAMPLING A VIDEO
+- Drag a video (mov, mp4) or a sound file from Finder onto a pad, or onto the waveform.
+- Drag S and E to trim (scroll to zoom). You see the frame at S. PLAY to hear it.
+- USE ON PAD puts it on the pad. Your sounds are saved inside the Ableton set.
+- Right-click a pad: load, back to the kit sound, choke group.
