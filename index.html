@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=8">
+<link rel="stylesheet" href="app.css?v=9">
 </head>
 <body>
 <div id="app">
@@ -91,12 +91,12 @@
         <button id="pasteSnd" type="button" class="opt">Paste</button>
       </div>
       <div id="pasteBox" class="pastebox" hidden>
-        <textarea id="pasteArea" rows="1" placeholder="Touch and hold here, then tap Paste" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+        <div id="pasteArea" class="pastearea" contenteditable="true" autocapitalize="off" autocorrect="off" spellcheck="false" data-ph="Touch and hold here, then tap Paste"></div>
         <button id="pasteCancel" type="button" class="opt">Cancel</button>
       </div>
       <div class="row"><span class="label">Put on pad</span><span id="assign" class="assign"></span></div>
       <p class="note">Photos takes the sound of a video from your gallery. Files opens sound files and voice memos (in Voice Memos tap ··· then Save to Files).</p>
-      <p class="note">If Photos opens Files instead (MIDIWeb Browser does this), open this same page in Safari, tap Photos there, pick the video, trim it and tap Copy. Back here, tap Paste. The trimmed sound comes across through the clipboard, nothing is uploaded.</p>
+      <p class="note">From the Photos app: open a video, tap Share, then Copy. Come back here and tap Paste. If that doesn't take, open this page in Safari, load the video with Photos, trim it and tap Copy, then Paste here. Nothing is uploaded.</p>
     </section>
 
     <section id="tab-save" class="panel">
@@ -129,7 +129,7 @@
       <div id="mapView" class="mapview"></div>
       <h2 class="section-label">Activity</h2>
       <div id="monitor" class="monitor"></div>
-      <p class="note">Royal Akai version 8</p>
+      <p class="note">Royal Akai version 9</p>
     </section>
   </main>
 
@@ -148,6 +148,6 @@
 
 <div id="learnBox" class="learnbox" hidden><span id="learnText"></span><button id="learnStop" type="button" class="opt">Done</button></div>
 
-<script type="module" src="js/app.js?v=8"></script>
+<script type="module" src="js/app.js?v=9"></script>
 </body>
 </html>

@@ -614,6 +614,9 @@ $("#recBtn").addEventListener("click", async () => {
 
 async function loadFile(e) {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  return loadBlob(f);
+}
+async function loadBlob(f) {
   engine.resume();
   const name = (f.name || "Sound").replace(/\.[^.]+$/, "").replace(/^(IMG|VID|RPReplay)_?/i, "").slice(0, 10) || "Sound";
   $("#recInfo").textContent = "Reading…";
@@ -703,30 +706,54 @@ $("#copySnd").addEventListener("click", () => {
   const text = soundToText(crop(engine.ctx, smp.buf, smp.s, smp.e), smp.name || "Sound");
   const done = () => ($("#recInfo").textContent = "Copied, now Paste in the other app");
   const fallback = () => {
-    const ta = $("#pasteArea"); ta.value = text; $("#pasteBox").hidden = false;
-    ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+    const ta = document.createElement("textarea"); ta.value = text; ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+    document.body.appendChild(ta); ta.focus(); ta.setSelectionRange(0, text.length);
     let ok = false; try { ok = document.execCommand("copy"); } catch {}
-    ta.value = ""; $("#pasteBox").hidden = true; ta.blur();
+    ta.remove();
     ok ? done() : ($("#recInfo").textContent = "Copy failed");
   };
   if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
 });
-const pasteBox = (show) => { $("#pasteBox").hidden = !show; if (show) { $("#pasteArea").value = ""; $("#pasteArea").focus(); } };
+const pasteBox = (show) => { $("#pasteBox").hidden = !show; $("#pasteArea").textContent = ""; if (show) $("#pasteArea").focus(); else $("#pasteArea").blur(); };
+const isMedia = (t) => /^(audio|video)\//.test(t) || /quicktime|mpeg|mp4|m4a|wav|aiff/.test(t);
+// a video or sound copied in Photos, Files or Voice Memos arrives as a file
+async function pasteFile(f) {
+  pasteBox(false);
+  if (!f.name || f.name === "blob") f = new File([f], "Paste", { type: f.type });
+  await loadBlob(f);
+}
 $("#pasteSnd").addEventListener("click", async () => {
   engine.resume();
   try {
-    if (!navigator.clipboard?.readText) throw new Error("no readText");
-    const t = await navigator.clipboard.readText();
-    if (usePasted(t)) return;
-    return;
+    if (navigator.clipboard?.read) {
+      for (const item of await navigator.clipboard.read()) {
+        const t = item.types.find(isMedia);
+        if (t) return pasteFile(await item.getType(t));
+        if (item.types.includes("text/plain")) {
+          const s = await (await item.getType("text/plain")).text();
+          if (s.includes(CLIP)) return void usePasted(s);
+        }
+      }
+    } else if (navigator.clipboard?.readText) {
+      if ((await navigator.clipboard.readText()).includes(CLIP)) return void usePasted(await navigator.clipboard.readText());
+    }
   } catch (e) { console.warn(e); }
-  pasteBox(true); // the browser won't hand the clipboard over: paste by hand
+  // the browser won't hand the clipboard over by button: paste by hand into the box
+  pasteBox(true); $("#recInfo").textContent = "Touch and hold the line, tap Paste";
 });
 $("#pasteArea").addEventListener("paste", (e) => {
-  const t = e.clipboardData?.getData("text/plain"); e.preventDefault();
-  usePasted(t); pasteBox(false); $("#pasteArea").blur();
+  e.preventDefault();
+  const dt = e.clipboardData; if (!dt) return;
+  let f = [...(dt.files || [])].find((x) => isMedia(x.type) || !x.type.startsWith("image/"));
+  if (!f) for (const it of dt.items || []) if (it.kind === "file" && isMedia(it.type)) { f = it.getAsFile(); if (f) break; }
+  if (f) return void pasteFile(f);
+  const t = dt.getData("text/plain");
+  if (t && t.includes(CLIP)) { usePasted(t); pasteBox(false); return; }
+  const img = [...(dt.files || [])].length;
+  $("#recInfo").textContent = img ? "That's a photo, copy a video" : "No video or sound on the clipboard";
+  pasteBox(false);
 });
-$("#pasteArea").addEventListener("input", (e) => { const t = e.target.value; if (t.includes(CLIP)) { usePasted(t); pasteBox(false); e.target.blur(); } });
+$("#pasteArea").addEventListener("input", (e) => { const t = e.target.textContent; e.target.textContent = ""; if (t.includes(CLIP)) { usePasted(t); pasteBox(false); } });
 $("#pasteCancel").addEventListener("click", () => pasteBox(false));
 
 // ---------- MIDI ----------
