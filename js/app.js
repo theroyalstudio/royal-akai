@@ -673,6 +673,62 @@ $("#resetPad").addEventListener("click", async () => {
   wrap.addEventListener("pointerup", end); wrap.addEventListener("pointercancel", end);
 }
 
+// ---------- Copy / paste a sound between browsers (Safari has Photos, MIDIWeb has MIDI) ----------
+const CLIP = "ROYALAKAI1";
+function soundToText(buf, name) {
+  const d = buf.getChannelData(0), n = d.length;
+  const bytes = new Uint8Array(n * 2), dv = new DataView(bytes.buffer);
+  for (let i = 0; i < n; i++) dv.setInt16(i * 2, Math.max(-1, Math.min(1, d[i])) * 32767, true);
+  let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return `${CLIP}:${buf.sampleRate}:${encodeURIComponent(name)}:${btoa(bin)}`;
+}
+function textToSound(t) {
+  const m = /ROYALAKAI1:(\d+):([^:]*):([A-Za-z0-9+/=\s]+)/.exec(t || "");
+  if (!m) return null;
+  const bin = atob(m[3].replace(/\s+/g, "")), n = bin.length >> 1;
+  const buf = engine.ctx.createBuffer(1, Math.max(1, n), +m[1]), o = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); if (v > 32767) v -= 65536; o[i] = v / 32768; }
+  return { buf, name: decodeURIComponent(m[2]) || "Paste" };
+}
+function usePasted(t) {
+  const s = textToSound(t);
+  if (!s) { $("#recInfo").textContent = "No sound on the clipboard"; return false; }
+  setSample(s.buf, s.name); smp.s = 0; smp.e = 1; smp.vs = 0; smp.ve = 1; renderWave();
+  $("#recInfo").textContent = `${fmtSec(s.buf.duration)} pasted, put it on a pad`;
+  return true;
+}
+$("#copySnd").addEventListener("click", () => {
+  if (!smp.buf) { $("#recInfo").textContent = "Nothing to copy"; return; }
+  if ((smp.e - smp.s) * smp.buf.duration > 30) { $("#recInfo").textContent = "Trim to 30 s or less"; return; }
+  const text = soundToText(crop(engine.ctx, smp.buf, smp.s, smp.e), smp.name || "Sound");
+  const done = () => ($("#recInfo").textContent = "Copied, now Paste in the other app");
+  const fallback = () => {
+    const ta = $("#pasteArea"); ta.value = text; $("#pasteBox").hidden = false;
+    ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+    let ok = false; try { ok = document.execCommand("copy"); } catch {}
+    ta.value = ""; $("#pasteBox").hidden = true; ta.blur();
+    ok ? done() : ($("#recInfo").textContent = "Copy failed");
+  };
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+});
+const pasteBox = (show) => { $("#pasteBox").hidden = !show; if (show) { $("#pasteArea").value = ""; $("#pasteArea").focus(); } };
+$("#pasteSnd").addEventListener("click", async () => {
+  engine.resume();
+  try {
+    if (!navigator.clipboard?.readText) throw new Error("no readText");
+    const t = await navigator.clipboard.readText();
+    if (usePasted(t)) return;
+    return;
+  } catch (e) { console.warn(e); }
+  pasteBox(true); // the browser won't hand the clipboard over: paste by hand
+});
+$("#pasteArea").addEventListener("paste", (e) => {
+  const t = e.clipboardData?.getData("text/plain"); e.preventDefault();
+  usePasted(t); pasteBox(false); $("#pasteArea").blur();
+});
+$("#pasteArea").addEventListener("input", (e) => { const t = e.target.value; if (t.includes(CLIP)) { usePasted(t); pasteBox(false); e.target.blur(); } });
+$("#pasteCancel").addEventListener("click", () => pasteBox(false));
+
 // ---------- MIDI ----------
 const midiLog = [];
 const midi = new Midi({

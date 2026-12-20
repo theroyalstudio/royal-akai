@@ -119,6 +119,8 @@ button, label.opt { font: inherit; color: inherit; background: none; border: 0; 
 .handle { position: absolute; top: 0; bottom: 0; width: 28px; margin-left: -14px; touch-action: none; display: none; }
 .handle::after { content: ""; position: absolute; left: 13px; top: 0; bottom: 0; width: 1px; background: var(--ink); }
 .handle::before { content: ""; position: absolute; left: 10px; top: 0; width: 7px; height: 7px; background: var(--ink); }
+.pastebox { display: flex; gap: 12px; align-items: center; }
+.pastebox textarea { flex: 1; background: transparent; color: var(--ink); border: 0; border-bottom: 1px solid var(--rule); font: inherit; font-size: 16px; padding: 8px 0; resize: none; height: 40px; outline: none; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 .waveempty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px; color: var(--quiet); font-size: 12px; }
 .assign { display: inline-flex; gap: 6px; }
 .assign button { width: 28px; height: 28px; border-radius: 3px; font-size: 12px; color: #000; text-align: center; font-variant-numeric: tabular-nums; }
