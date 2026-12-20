@@ -194,18 +194,18 @@ const vox = (o) => render(o.len + 0.1, (c, out) => {
   if (o.breath) src(c, noise(c, 0.08)).connect(filt(c, "bandpass", 2500, 1)).connect(gainEnv(c, o.breath, 0.005, 0.05)).connect(out);
 });
 
-const midi = (n) => 440 * 2 ** ((n - 69) / 12);
+const mtof = (n) => 440 * 2 ** ((n - 69) / 12);
 
 // Chords: "atmos" pads, keys and horn stabs.
 const chord = (o) => render(o.len + 0.2, (c, out) => {
   const sum = c.createGain(); sum.gain.value = 0.5 / Math.sqrt(o.notes.length);
   o.notes.forEach((n) => {
     [-1, 1].forEach((d) => {
-      const x = osc(c, o.wave || "sawtooth", midi(n));
+      const x = osc(c, o.wave || "sawtooth", mtof(n));
       x.detune.value = d * (o.detune ?? 8);
       x.connect(sum);
     });
-    if (o.tine) { const t = osc(c, "sine", midi(n) * 14); t.connect(gainEnv(c, 0.06, 0.001, 0.05)).connect(out); }
+    if (o.tine) { const t = osc(c, "sine", mtof(n) * 14); t.connect(gainEnv(c, 0.06, 0.001, 0.05)).connect(out); }
   });
   const lp = filt(c, "lowpass", o.cut || 1400, o.q || 1);
   if (o.sweep) lp.frequency.exponentialRampToValueAtTime(o.sweep, o.len);
@@ -233,7 +233,7 @@ const metal = (o) => render(o.decay + 0.1, (c, out) => {
 
 const drone = (o) => render(o.len + 0.2, (c, out) => {
   const sum = c.createGain(); sum.gain.value = 0.25;
-  o.notes.forEach((n, i) => { const x = osc(c, "sawtooth", midi(n)); x.detune.value = (i % 2 ? 1 : -1) * 12; x.connect(sum); });
+  o.notes.forEach((n, i) => { const x = osc(c, "sawtooth", mtof(n)); x.detune.value = (i % 2 ? 1 : -1) * 12; x.connect(sum); });
   const lp = filt(c, "lowpass", 300, 6);
   const lfo = osc(c, "sine", 0.7); const lg = c.createGain(); lg.gain.value = 500; lfo.connect(lg).connect(lp.frequency);
   sum.connect(lp).connect(gainEnv(c, 1, o.attack || 0.4, o.len * 0.6, 0, o.len * 0.3)).connect(out);
@@ -252,7 +252,7 @@ const vinyl = (o) => render(o.len, (c, out) => {
   // a soft tonal bed
   const notes = o.notes || [57, 60, 64, 67];
   const bed = c.createGain(); bed.gain.value = 0.05;
-  notes.forEach((n) => osc(c, "triangle", midi(n)).connect(bed));
+  notes.forEach((n) => osc(c, "triangle", mtof(n)).connect(bed));
   bed.connect(filt(c, "lowpass", 900)).connect(gainEnv(c, 1, 0.3, o.len * 0.5, 0, o.len * 0.3)).connect(out);
 });
 
@@ -347,7 +347,7 @@ export const KITS = [
       { name: "Hat", make: () => hat({ decay: 0.03, base: 46, bp: 11000, hp: 8500 }), choke: 1 },
       { name: "Open Hat", make: () => hat({ decay: 0.3, base: 46, bp: 11000 }), choke: 1 },
       { name: "Perc", make: () => tom({ f: 420, decay: 0.12 }) },
-      { name: "808", make: () => bass808({ f: midi(31), decay: 1.8, drive: 3.5, glide: 0.94 }) },
+      { name: "808", make: () => bass808({ f: mtof(31), decay: 1.8, drive: 3.5, glide: 0.94 }) },
       { name: "Yeah", make: () => vox({ f: 150, f2: 120, len: 0.42, vowels: ["i", "e", "a"], breath: 0.3 }) },
     ],
   },

@@ -1,12 +1,12 @@
 // Royal Akai — sampling: record from the mic (or load a file), trim, assign to a pad.
 // Samples are kept on the phone in IndexedDB.
 
-const DB = "royalakai", STORE = "samples";
+const DB = "royalakai", SAMPLE_STORE = "samples";
 
 function db() {
   return new Promise((res, rej) => {
     const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onupgradeneeded = () => r.result.createObjectStore(SAMPLE_STORE);
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
   });
@@ -17,8 +17,8 @@ export async function saveSample(key, buf, name) {
   const chans = [];
   for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c).slice());
   return new Promise((res, rej) => {
-    const tx = d.transaction(STORE, "readwrite");
-    tx.objectStore(STORE).put({ sr: buf.sampleRate, chans, name }, key);
+    const tx = d.transaction(SAMPLE_STORE, "readwrite");
+    tx.objectStore(SAMPLE_STORE).put({ sr: buf.sampleRate, chans, name }, key);
     tx.oncomplete = res; tx.onerror = () => rej(tx.error);
   });
 }
@@ -27,8 +27,8 @@ export async function loadSamples(ctx) {
   const d = await db();
   return new Promise((res) => {
     const out = {};
-    const tx = d.transaction(STORE, "readonly");
-    const st = tx.objectStore(STORE);
+    const tx = d.transaction(SAMPLE_STORE, "readonly");
+    const st = tx.objectStore(SAMPLE_STORE);
     const req = st.openCursor();
     req.onsuccess = () => {
       const cur = req.result;
@@ -45,7 +45,7 @@ export async function loadSamples(ctx) {
 
 export async function deleteSample(key) {
   const d = await db();
-  return new Promise((res) => { const tx = d.transaction(STORE, "readwrite"); tx.objectStore(STORE).delete(key); tx.oncomplete = res; tx.onerror = res; });
+  return new Promise((res) => { const tx = d.transaction(SAMPLE_STORE, "readwrite"); tx.objectStore(SAMPLE_STORE).delete(key); tx.oncomplete = res; tx.onerror = res; });
 }
 
 export class Recorder {
