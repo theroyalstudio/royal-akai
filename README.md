@@ -6,7 +6,7 @@ It's a plain web app on GitHub Pages: no build step, no server, no accounts, no 
 
 It uses the family design of the Matéria Prima apps, dark like Royal Meditation: Helvetica, white on black, lines only where needed. The only colour is the pads', and each pad keeps its colour in the sequencer and on the knobs.
 
-Twelve kits: Boom Bap, Old School, Lo-Fi, Trap, 90s, Experimental, Jazz Dust, West Coast, Drill, Phonk, Neo Soul, Dembow.
+22 kits. Hip-hop: Boom Bap, Old School, Lo-Fi, Trap, 90s, Experimental, Jazz Dust, West Coast, Drill, Phonk, Neo Soul, Dembow. Electronic and techno: Warehouse, Peak Time, Dub Techno, Minimal, Cosmic Jazz, Euphoric, Modular Grit, Acid House, Electro, Glitch IDM. Tap the kit name at the top for the full list. Zoom and page scrolling are locked, so it behaves like an instrument.
 
 **Open it:** https://theroyalstudio.github.io/royal-akai/
 
@@ -43,7 +43,7 @@ The app doesn't trust fixed numbers. It starts from the factory defaults (pads: 
 | ▶ / red ● / white ◎ | Play the sequencer / record pad hits into the sequence (quantized when Quantize is on) / record a take (audio + MIDI). |
 | BPM, SWING | Drag up or down. TAP sets tempo from three or more taps. |
 | SEQ | 8×16 grid, four patterns A–D. Tap a pad's number to select it, double-tap to mute it. |
-| Sample | Record from the mic (up to 30 s, on iPhone or Mac), or Load a sound file, a voice memo (Voice Memos → ··· → Save to Files) or a video from Photos, whose sound is extracted. Drag the two lines to trim (Zoom helps on long files), tap a pad number to assign it. Samples are saved on the device, per kit. |
+| Sample | Record from the mic (up to 30 s, on iPhone or Mac), or load the sound of a video from Photos, or a sound file or voice memo from Files (Voice Memos → ··· → Save to Files). Drag the two lines to trim (Zoom helps on long files), tap a pad number to assign it. Samples are saved on the device, per kit. |
 
 ## Saving and sharing
 

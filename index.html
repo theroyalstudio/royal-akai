@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=3">
+<link rel="stylesheet" href="app.css?v=5">
 </head>
 <body>
 <div id="app">
@@ -22,7 +22,7 @@
     <h1 class="wordmark">Royal Akai</h1>
     <span class="kitsel">
       <button id="kitPrev" class="update" type="button" aria-label="Previous kit">←</button>
-      <button id="kitName" class="update kitname" type="button">Boom Bap</button>
+      <label class="update kitname"><span id="kitName">Boom Bap</span><select id="kitSelect" aria-label="Kit"></select></label>
       <button id="kitNext" class="update" type="button" aria-label="Next kit">→</button>
     </span>
     <button id="led" class="update led" type="button" aria-label="MIDI"><span class="dot"></span>Midi</button>
@@ -72,7 +72,8 @@
     <section id="tab-sample" class="panel">
       <div class="row">
         <button id="recBtn" type="button" class="opt big">Record</button>
-        <label class="opt big">Load<input id="fileIn" type="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.aif,.aiff,.caf,.mov,.mp4" hidden></label>
+        <label class="opt big">Photos<input id="galleryIn" type="file" accept="video/*" hidden></label>
+        <label class="opt big">Files<input id="fileIn" type="file" accept="audio/*,.m4a,.mp3,.wav,.aif,.aiff,.caf,.mov,.mp4" hidden></label>
         <span id="recInfo" class="label right">Ready</span>
       </div>
       <div class="wavewrap">
@@ -88,7 +89,7 @@
         <button id="resetPad" type="button" class="opt">Reset pad</button>
       </div>
       <div class="row"><span class="label">Put on pad</span><span id="assign" class="assign"></span></div>
-      <p class="note">Load takes a sound file, a voice memo or the sound of a video. On iPhone, Load opens Photos (videos) or Files. For a voice memo: in Voice Memos tap ··· then Save to Files, then Load it here.</p>
+      <p class="note">Photos takes the sound of a video from your gallery. Files opens sound files and voice memos: in Voice Memos tap ··· then Save to Files, then pick it here.</p>
     </section>
 
     <section id="tab-save" class="panel">
@@ -147,6 +148,6 @@
 
 <div id="learnBox" class="learnbox" hidden><span id="learnText"></span><button id="learnStop" type="button" class="opt">Done</button></div>
 
-<script type="module" src="js/app.js?v=3"></script>
+<script type="module" src="js/app.js?v=5"></script>
 </body>
 </html>

@@ -493,7 +493,8 @@ $("#clrAll").addEventListener("click", (e) => {
 function buildKitList() {
   const list = $("#kitList");
   KITS.forEach((k, i) => {
-    const li = el("li");
+    if (i === 0 || i === 12) list.appendChild(el("li", "group", i ? "Electronic and techno" : "Hip-hop"));
+    const li = el("li", "kit");
     li.innerHTML = `<span class="no">${i + 1}</span><div><p class="name">${k.name}</p><p class="meta">${k.pads.map((p) => p.name).join(", ")}</p></div><div class="acts"><button type="button">Use</button></div>`;
     li.addEventListener("click", () => selectKit(i));
     list.appendChild(li);
@@ -511,7 +512,8 @@ async function selectKit(i) {
   state.kit = i; save();
   const req = ++kitReq;
   $("#kitName").textContent = KITS[i].name;
-  $$("#kitList li").forEach((b, k) => b.classList.toggle("sel", k === i));
+  $("#kitSelect").value = i;
+  $$("#kitList li.kit").forEach((b, k) => b.classList.toggle("sel", k === i));
   const bufs = await getKit(i);
   if (req !== kitReq) return;
   applyKit(bufs);
@@ -530,7 +532,9 @@ function applyKit(bufs) {
 
 $("#kitPrev").addEventListener("click", () => selectKit(state.kit - 1));
 $("#kitNext").addEventListener("click", () => selectKit(state.kit + 1));
-$("#kitName").addEventListener("click", () => showTab("kits"));
+// the kit name at the top opens a quick list of every kit
+$("#kitSelect").innerHTML = KITS.map((k, i) => (i === 0 ? '<optgroup label="Hip-hop">' : i === 12 ? '</optgroup><optgroup label="Electronic and techno">' : "") + `<option value="${i}">${k.name}</option>`).join("") + "</optgroup>";
+$("#kitSelect").addEventListener("change", (e) => selectKit(+e.target.value));
 
 // ---------- tabs ----------
 function showTab(name) {
@@ -602,7 +606,7 @@ $("#recBtn").addEventListener("click", async () => {
   } catch (e) { console.warn(e); smp.rec?.release(); smp.rec = null; $("#recInfo").textContent = micError(e); }
 });
 
-$("#fileIn").addEventListener("change", async (e) => {
+async function loadFile(e) {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   engine.resume();
   const name = (f.name || "Sound").replace(/\.[^.]+$/, "").replace(/^(IMG|VID|RPReplay)_?/i, "").slice(0, 10) || "Sound";
@@ -614,7 +618,9 @@ $("#fileIn").addEventListener("change", async (e) => {
     const buf = await extractByPlaying(engine.ctx, f, (p) => ($("#recInfo").textContent = `Extracting ${Math.round(p * 100)}%`));
     setSample(buf, name);
   } catch (err) { console.warn(err); $("#recInfo").textContent = "Can't read that file"; }
-});
+}
+$("#fileIn").addEventListener("change", loadFile);
+$("#galleryIn").addEventListener("change", loadFile);
 
 $("#prevBtn").addEventListener("click", () => {
   if (!smp.buf) return; engine.resume();
@@ -744,7 +750,29 @@ window.addEventListener("keydown", (e) => {
 });
 
 document.addEventListener("pointerdown", () => engine.resume(), { capture: true });
+
+// No zooming and no page scrolling: it's an instrument. Pinch (Safari's gesture events),
+// double-tap (touch-action in the CSS), ctrl+wheel on a Mac, and the page bounce are all off.
+for (const ev of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
+document.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+document.addEventListener("touchmove", (e) => {
+  if (e.touches.length > 1) return e.preventDefault();
+  // let a panel or the tab row scroll when it really overflows; nothing else moves
+  for (let n = e.target; n && n !== document.body; n = n.parentElement) {
+    if ((n.classList?.contains("panel") && n.scrollHeight > n.clientHeight + 1) || (n.classList?.contains("tabs") && n.scrollWidth > n.clientWidth + 1)) return;
+  }
+  e.preventDefault();
+}, { passive: false });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) engine.resume(); else save(); });
+
+// Some full-screen browsers report no safe area: keep the top clear of the Dynamic Island anyway.
+function topRoom() {
+  const full = navigator.standalone || matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches || Math.abs(innerHeight - screen.height) < 4;
+  const portrait = innerHeight > innerWidth;
+  document.documentElement.style.setProperty("--top-min", full && portrait ? "56px" : "8px");
+}
+topRoom(); addEventListener("resize", topRoom);
 
 // ---------- start ----------
 async function boot() {
