@@ -45,7 +45,7 @@ public:
 
     // pads (message thread)
     SamplePtr getPad (int i) const;
-    void setPad (int i, SamplePtr s);           // user sound; resets the pad's pitch/start/decay
+    void setPad (int i, SamplePtr s, bool resetParams = true); // user sound; resets the pad's pitch/start/decay
     void revertPad (int i);                     // back to the kit sound
     void setKit (int k);
     int getKit() const { return kit.load(); }
@@ -54,6 +54,8 @@ public:
     // playing from the UI
     void triggerPad (int i, float velocity);
     void preview (SamplePtr s);
+    void stopPad (int i) { pendingStop.fetch_or (1u << i); }
+    std::atomic<juce::uint32> playingMask { 0 };   // pads sounding now
 
     // knobs: 8 slots, each pointing at a knob key
     juce::String getKnobKey (int slot) const;
@@ -93,6 +95,7 @@ private:
     std::vector<SamplePtr> graveyard;   // old sounds, freed off the audio thread
     std::array<std::atomic<float>, numPads> pendingHit;
     std::atomic<int> kit { 0 }, pendingKit { -1 };
+    std::atomic<juce::uint32> pendingStop { 0 };
 
     std::array<std::atomic<int>, 8> knobSlot;   // index into knobKeys()
     std::vector<std::array<juce::RangedAudioParameter*, numPads>> paramTable;

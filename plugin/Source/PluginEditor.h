@@ -85,13 +85,17 @@ public:
         juce::File file;
         juce::Image frame;
         double frameAt = -1;
+        SamplePtr previous;   // the pad's sound before the drop, for Undo
     } edit;
 
-    void loadFile (const juce::File& f, int pad);
+    // Loads a video or sound and puts it straight on the pad (auto-trimmed).
+    // The trim view then stays open on that pad; moving S/E updates the pad.
+    void loadFile (const juce::File& f, int pad, bool showTrim = true);
     void chooseFile (int pad);
-    void playEdit();
-    void useEdit();
-    void cancelEdit();
+    void playEdit();      // play the pad, or stop it if it's sounding
+    void applyEdit();     // put the S/E region on the pad
+    void undoEdit();      // give the pad its old sound back
+    void doneEdit();
     void toggleZoom();
     void updateFrame();
     void padMenu (int pad);
@@ -120,7 +124,7 @@ private:
     juce::String status;
     std::unique_ptr<juce::FileChooser> chooser;
     SamplePtr previewing;
-    int frameJob = 0;
+    int frameJob = 0, loadJob = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RoyalAkaiEditor)
 };

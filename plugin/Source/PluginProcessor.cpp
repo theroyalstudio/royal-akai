@@ -118,7 +118,7 @@ void RoyalAkaiProcessor::retire (SamplePtr s)
     if (s != nullptr) graveyard.push_back (std::move (s));
 }
 
-void RoyalAkaiProcessor::setPad (int i, SamplePtr s)
+void RoyalAkaiProcessor::setPad (int i, SamplePtr s, bool resetParams)
 {
     SamplePtr old;
     {
@@ -127,7 +127,8 @@ void RoyalAkaiProcessor::setPad (int i, SamplePtr s)
         pads[(size_t) i] = std::move (s);
     }
     retire (std::move (old));
-    for (auto& k : knobKeys())
+    if (resetParams)
+     for (auto& k : knobKeys())
         if (k.perPad)
             if (auto* p = param (k.id, i)) p->setValueNotifyingHost (k.def);
     ++padsVersion;
@@ -391,6 +392,10 @@ void RoyalAkaiProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         if (pv != nullptr) startPreview (pv);
     }
 
+    if (const auto stop = pendingStop.exchange (0u); stop != 0u)
+        for (auto& v : voices)
+            if (v.active && v.pad >= 0 && (stop & (1u << v.pad)) != 0u) fade (v);
+
     int pos = 0;
     for (const auto meta : midi)
     {
@@ -401,6 +406,10 @@ void RoyalAkaiProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     }
     render (buffer, pos, n - pos);
     midi.clear();
+
+    juce::uint32 mask = 0;
+    for (auto& v : voices) if (v.active && v.pad >= 0) mask |= 1u << v.pad;
+    playingMask.store (mask);
 
     fx.process (buffer, fp);
 }

@@ -272,7 +272,7 @@ void WaveView::paint (juce::Graphics& g)
             drawWave (g, r.reduced (0, 10), s->buf, 0, 1, 0, 1, padColour (sel).withAlpha (0.8f), quiet);
         g.setColour (quiet);
         g.setFont (font (12.0f));
-        g.drawText ("Drop a video or sound here or on a pad", r.reduced (10, 6), juce::Justification::topRight);
+        g.drawText ("Drop videos or sounds on a pad", r.reduced (10, 6), juce::Justification::topRight);
     }
     if (dropHover)
     {
@@ -310,7 +310,7 @@ void WaveView::mouseUp (const juce::MouseEvent&)
     if (dragging >= 0 && ed.edit.active)
     {
         ed.updateFrame();
-        ed.playEdit();
+        ed.applyEdit();
     }
     dragging = -1;
 }
@@ -416,13 +416,14 @@ void RoyalAkaiEditor::paint (juce::Graphics& g)
     };
     if (edit.active && edit.buf != nullptr)
     {
-        button ("PLAY", false, [this] { playEdit(); });
+        const bool playing = (proc.playingMask.load() & (1u << edit.pad)) != 0u;
+        button (playing ? "STOP" : "PLAY", false, [this] { playEdit(); });
         button (edit.vs > 0 || edit.ve < 1 ? "FULL" : "ZOOM", false, [this] { toggleZoom(); });
-        button ("USE ON PAD " + juce::String (edit.pad + 1), true, [this] { useEdit(); });
-        button ("CANCEL", false, [this] { cancelEdit(); });
+        button ("UNDO", false, [this] { undoEdit(); });
+        button ("DONE", true, [this] { doneEdit(); });
         const double len = edit.buf->getNumSamples() / edit.sr;
         g.setColour (quiet);
-        g.drawText (edit.name + "  " + fmtSec (edit.s * len) + " to " + fmtSec (edit.e * len) + "  (" + fmtSec ((edit.e - edit.s) * len) + ")",
+        g.drawText ("Pad " + juce::String (edit.pad + 1) + "  " + fmtSec (edit.s * len) + " to " + fmtSec (edit.e * len) + "  (" + fmtSec ((edit.e - edit.s) * len) + ")",
                     bar, juce::Justification::centredRight, true);
     }
     else
@@ -491,8 +492,8 @@ void RoyalAkaiEditor::padMenu (int pad)
 
 void RoyalAkaiEditor::hitPad (int pad, float vel)
 {
+    if (edit.active && edit.pad != pad) doneEdit(); // the trim is already on its pad
     proc.selectedPad.store (pad);
-    if (edit.active && edit.pad != pad) { edit.pad = pad; repaint(); }
     proc.triggerPad (pad, vel);
 }
 
@@ -510,53 +511,82 @@ void RoyalAkaiEditor::chooseFile (int pad)
         });
 }
 
-void RoyalAkaiEditor::loadFile (const juce::File& f, int pad)
+void RoyalAkaiEditor::loadFile (const juce::File& f, int pad, bool showTrim)
 {
-    edit = Edit();
-    edit.loading = true;
-    edit.pad = pad;
-    edit.file = f;
-    edit.name = shortName (f);
-    proc.selectedPad.store (pad);
+    const int job = ++loadJob;
+    if (showTrim)
+    {
+        edit = Edit();
+        edit.loading = true;
+        edit.pad = pad;
+        edit.file = f;
+        edit.name = shortName (f);
+        proc.selectedPad.store (pad);
+    }
     setStatus ("Reading " + f.getFileName());
     wave.repaint();
     repaint();
 
     juce::Component::SafePointer<RoyalAkaiEditor> safe (this);
-    juce::Thread::launch ([safe, f]
+    juce::Thread::launch ([safe, f, pad, job, showTrim]
     {
         auto buf = std::make_shared<juce::AudioBuffer<float>>();
         double sr = 44100;
         juce::String err;
         const bool ok = media::load (f, *buf, sr, err);
-        juce::MessageManager::callAsync ([safe, f, buf, sr, ok, err]
+        // find the sound; long files (videos, voice memos) take the first 4 s of it
+        double s = 0, e = 1;
+        if (ok && buf->getNumSamples() >= 64)
         {
-            if (safe == nullptr || safe->edit.file != f) return;
-            auto& E = safe->edit;
-            E.loading = false;
+            std::tie (s, e) = sample::autoTrim (*buf);
+            const double dur = buf->getNumSamples() / sr;
+            if (dur > 8.0) e = std::min (e, s + 4.0 / dur);
+        }
+        juce::MessageManager::callAsync ([safe, f, buf, sr, ok, err, pad, job, showTrim, s, e]
+        {
+            if (safe == nullptr) return;
+            auto& ed = *safe;
+            const bool latest = showTrim && job == ed.loadJob;
             if (! ok || buf->getNumSamples() < 64)
             {
-                E.active = false;
-                safe->setStatus (err.isNotEmpty() ? err : juce::String ("Can't read that file"));
-                safe->repaint();
+                if (latest) ed.edit = Edit();
+                ed.setStatus (err.isNotEmpty() ? err : "Can't read " + f.getFileName());
+                ed.repaint();
                 return;
             }
-            E.active = true;
-            E.buf = buf;
-            E.sr = sr;
-            auto [s, e] = sample::autoTrim (*buf);
-            E.s = s; E.e = e;
-            const double dur = buf->getNumSamples() / sr;
-            // long files (videos, voice memos): open zoomed on the first sound so trimming is easy
-            if (dur > 8.0)
+            // straight onto the pad
+            auto smp = std::make_shared<Sample>();
+            smp->buf = sample::crop (*buf, s, e);
+            smp->sampleRate = sr;
+            smp->name = shortName (f);
+            smp->user = true;
+            auto previous = ed.proc.getPad (pad);
+            ed.proc.setPad (pad, smp);
+            ed.proc.triggerPad (pad, 0.9f);
+            if (showTrim) ed.setStatus (juce::String (media::isVideo (f) ? "Video" : "Sound") + " on pad " + juce::String (pad + 1));
+
+            if (latest)
             {
-                E.e = std::min (E.e, E.s + 4.0 / dur);
-                E.vs = std::max (0.0, E.s - 1.0 / dur);
-                E.ve = std::min (1.0, E.e + 2.0 / dur);
+                auto& E = ed.edit;
+                E = Edit();
+                E.active = true;
+                E.pad = pad;
+                E.file = f;
+                E.name = smp->name;
+                E.buf = buf;
+                E.sr = sr;
+                E.s = s; E.e = e;
+                E.previous = previous;
+                const double dur = buf->getNumSamples() / sr;
+                if (dur > 8.0)
+                {
+                    E.vs = std::max (0.0, s - 1.0 / dur);
+                    E.ve = std::min (1.0, e + 2.0 / dur);
+                }
+                ed.proc.selectedPad.store (pad);
+                ed.updateFrame();
             }
-            safe->setStatus (fmtSec (dur) + " loaded" + (media::isVideo (f) ? " from video" : ""));
-            safe->updateFrame();
-            safe->repaint();
+            ed.repaint();
         });
     });
 }
@@ -584,15 +614,12 @@ void RoyalAkaiEditor::updateFrame()
 
 void RoyalAkaiEditor::playEdit()
 {
-    if (! edit.active || edit.buf == nullptr) return;
-    auto s = std::make_shared<Sample>();
-    s->buf = sample::crop (*edit.buf, edit.s, edit.e);
-    s->sampleRate = edit.sr;
-    previewing = s;
-    proc.preview (s);
+    if (! edit.active) return;
+    if ((proc.playingMask.load() & (1u << edit.pad)) != 0u) proc.stopPad (edit.pad);
+    else proc.triggerPad (edit.pad, 0.9f);
 }
 
-void RoyalAkaiEditor::useEdit()
+void RoyalAkaiEditor::applyEdit()
 {
     if (! edit.active || edit.buf == nullptr) return;
     const double len = (edit.e - edit.s) * edit.buf->getNumSamples() / edit.sr;
@@ -602,16 +629,25 @@ void RoyalAkaiEditor::useEdit()
     s->sampleRate = edit.sr;
     s->name = edit.name;
     s->user = true;
+    if (auto cur = proc.getPad (edit.pad)) s->choke = cur->choke;
+    proc.setPad (edit.pad, s, false);
+    proc.stopPad (edit.pad);
+    proc.triggerPad (edit.pad, 0.9f);
+    repaint();
+}
+
+void RoyalAkaiEditor::undoEdit()
+{
+    if (! edit.active) return;
     const int pad = edit.pad;
-    proc.setPad (pad, s);
-    proc.selectedPad.store (pad);
-    proc.triggerPad (pad, 0.9f);
-    setStatus ("On pad " + juce::String (pad + 1));
+    if (edit.previous != nullptr && edit.previous->user) proc.setPad (pad, edit.previous);
+    else proc.revertPad (pad);
+    setStatus ("Pad " + juce::String (pad + 1) + " is back");
     edit = Edit();
     repaint();
 }
 
-void RoyalAkaiEditor::cancelEdit()
+void RoyalAkaiEditor::doneEdit()
 {
     edit = Edit();
     setStatus ({});
@@ -664,14 +700,16 @@ void RoyalAkaiEditor::fileDragExit (const juce::StringArray&) { setDropHover (0,
 void RoyalAkaiEditor::filesDropped (const juce::StringArray& files, int x, int y)
 {
     setDropHover (0, 0, false);
+    juce::Array<juce::File> media;
     for (auto& path : files)
-    {
-        const juce::File f (path);
-        if (! media::canTry (f)) continue;
-        const int pad = padAt ({ x, y });
-        loadFile (f, pad >= 0 ? pad : proc.selectedPad.load());
-        return;
-    }
+        if (media::canTry (juce::File (path))) media.add (juce::File (path));
+    if (media.isEmpty()) return;
+    // on a pad: that pad; anywhere else: the selected pad. More files fill the next pads.
+    const int at = padAt ({ x, y });
+    const int first = at >= 0 ? at : proc.selectedPad.load();
+    const int n = std::min (media.size(), 8);
+    for (int i = 0; i < n; ++i)
+        loadFile (media[i], (first + i) % 8, i == n - 1);
 }
 
 // ----- refresh -----

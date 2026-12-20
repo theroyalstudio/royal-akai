@@ -25,7 +25,11 @@ PLAYING IT WITH THE LPD8
 - Click a knob's name to choose what it controls.
 
 SAMPLING A VIDEO
-- Drag a video (mov, mp4) or a sound file from Finder onto a pad, or onto the waveform.
-- Drag S and E to trim (scroll to zoom). You see the frame at S. PLAY to hear it.
-- USE ON PAD puts it on the pad. Your sounds are saved inside the Ableton set.
+- Drag a video (mov, mp4) or sound from Finder, or a clip from Ableton, onto a pad.
+  Its sound is on the pad straight away: the first sound in the file, up to 4 seconds.
+- Drop anywhere else in the window: it goes on the selected pad (white outline).
+- Drop several files at once: they fill the pads in order from where you drop.
+- To fine-tune, drag S and E (scroll to zoom). The pad updates when you let go,
+  and you see the video frame at S. PLAY/STOP, UNDO gives the old sound back, DONE closes it.
+- Your sounds are saved inside the Ableton set.
 - Right-click a pad: load, back to the kit sound, choke group.

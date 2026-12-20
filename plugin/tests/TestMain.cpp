@@ -124,32 +124,61 @@ int main (int argc, char** argv)
         }
         writeWav (t, media);
     }
-    ed->loadFile (media, 2);
+    // drop a video/sound on pad 3: it goes straight onto the pad
+    auto padCentre = [&] (int i)
+    {
+        for (auto* c : ed->getChildren())
+            if (auto* pv = dynamic_cast<PadView*> (c))
+                if (i-- == 0) return pv->getBounds().getCentre();
+        return juce::Point<int>();
+    };
+    ed->filesDropped (juce::StringArray (media.getFullPathName()), padCentre (2).x, padCentre (2).y);
     for (int i = 0; i < 300 && ed->edit.loading; ++i) pump (50);
-    check (ed->edit.active, "file loads into the trim view: " + media.getFileName());
+    pump (100);
+    auto s = p.getPad (2);
+    check (s != nullptr && s->user, "dropped file is on pad 3 right away: " + (s ? s->name : juce::String()));
+    check (ed->edit.active && ed->edit.pad == 2, "trim view open on pad 3");
     if (ed->edit.active)
     {
         const double len = ed->edit.buf->getNumSamples() / ed->edit.sr;
-        std::cout << "     length " << len << " s, trim " << ed->edit.s * len << " to " << ed->edit.e * len << std::endl;
-        pump (1500); // video frame
-        snap (*ed, outDir.getChildFile ("editor-trim.png"));
-        ed->useEdit();
-        auto s = p.getPad (2);
-        check (s != nullptr && s->user && s->name.isNotEmpty(), "sound is on pad 3: " + (s ? s->name : juce::String()));
+        std::cout << "     length " << len << " s, auto trim " << ed->edit.s * len << " to " << ed->edit.e * len << std::endl;
         auto hit = renderNotes (p, { { 0, juce::MidiMessage::noteOn (1, 38, (juce::uint8) 120) } }, (int) sr);
         check (hit.getMagnitude (0, hit.getNumSamples()) > 0.05f, "pad 3 plays the new sound");
+        pump (1500); // video frame
+        snap (*ed, outDir.getChildFile ("editor-trim.png"));
+
+        // move E: the pad updates as you let go
+        const int before = s->buf.getNumSamples();
+        ed->edit.e = ed->edit.s + (ed->edit.e - ed->edit.s) * 0.5;
+        ed->applyEdit();
+        check (p.getPad (2)->buf.getNumSamples() < before * 0.6, "trimming updates the pad");
+
+        // undo gives the kit sound back
+        ed->undoEdit();
+        check (p.getPad (2) != nullptr && ! p.getPad (2)->user, "undo brings back the kit sound");
+    }
+
+    // drop three files on pad 6: they fill pads 6, 7, 8
+    {
+        juce::StringArray three { media.getFullPathName(), media.getFullPathName(), media.getFullPathName() };
+        ed->filesDropped (three, padCentre (5).x, padCentre (5).y);
+        for (int i = 0; i < 100; ++i) { pump (50); if (p.getPad (5)->user && p.getPad (6)->user && p.getPad (7)->user) break; }
+        check (p.getPad (5)->user && p.getPad (6)->user && p.getPad (7)->user, "three files fill pads 6, 7, 8");
+        check (ed->edit.active && ed->edit.pad == 7, "trim view on the last one (pad 8)");
         pump (200);
         snap (*ed, outDir.getChildFile ("editor-after.png"));
+    }
 
-        // 6. saved state brings the sound back (as in a saved Ableton set)
+    // saved state brings the sounds back (as in a saved Ableton set)
+    {
         juce::MemoryBlock state;
         p.getStateInformation (state);
         std::cout << "     state size " << state.getSize() << " bytes" << std::endl;
         RoyalAkaiProcessor q;
         q.setStateInformation (state.getData(), (int) state.getSize());
-        auto r = q.getPad (2);
-        check (r != nullptr && r->user && r->name == s->name && std::abs (r->buf.getNumSamples() - s->buf.getNumSamples()) < 2,
-               "state restores the user sound");
+        auto r = q.getPad (7), o = p.getPad (7);
+        check (r != nullptr && r->user && r->name == o->name && std::abs (r->buf.getNumSamples() - o->buf.getNumSamples()) < 2,
+               "state restores the user sounds");
         check (q.getKit() == p.getKit(), "state restores the kit");
     }
     base.reset();
