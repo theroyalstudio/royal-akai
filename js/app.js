@@ -124,8 +124,14 @@ function labelPads() {
   }
 }
 
+let pending = null;
 function hit(i, vel, src) {
-  if (!ready) return;
+  if (!ready) {
+    // sound isn't on yet: play this hit as soon as it is
+    pending = [i, vel, src];
+    if (src === "midi" && !engine.ctx) toast("Tap the screen once to turn the sound on");
+    return;
+  }
   engine.resume();
   engine.play(i, vel);
   if (seq.record(i, vel) != null) uiDirty.grid = true;
@@ -222,9 +228,9 @@ function renderTransport() {
   $("#take").classList.toggle("on", takeRec.active);
 }
 
-$("#play").addEventListener("click", () => { engine.resume(); seq.playing ? seq.stop() : seq.start(); uiDirty.transport = true; uiDirty.grid = true; });
-$("#rec").addEventListener("click", () => {
-  engine.resume(); seq.rec = !seq.rec;
+$("#play").addEventListener("click", async () => { await start(); engine.resume(); seq.playing ? seq.stop() : seq.start(); uiDirty.transport = true; uiDirty.grid = true; });
+$("#rec").addEventListener("click", async () => {
+  await start(); engine.resume(); seq.rec = !seq.rec;
   if (seq.rec && !seq.playing) seq.start();
   uiDirty.transport = true;
 });
@@ -252,7 +258,7 @@ engine.onNote = (i, vel, t) => takeRec.note(i, vel, t);
 takeRec.onLimit = () => stopTake();
 
 $("#take").addEventListener("click", async () => {
-  engine.resume();
+  await start(); engine.resume();
   if (takeRec.active) return stopTake();
   try { await takeRec.start(); toast("Recording take"); }
   catch (e) { console.warn(e); toast("Can't record here"); }
@@ -781,23 +787,31 @@ async function boot() {
   $("#kitName").textContent = KITS[state.kit].name;
   labelPads();
   requestAnimationFrame(frame);
-  if (!midi.supported) $("#splashNote").textContent = "This browser has no MIDI. The screen pads work; the Midi tab explains how to connect the LPD8.";
-  $("#startBtn").addEventListener("click", start, { once: true });
+  // sounds are built ahead, so the first touch plays at once
+  getKit(state.kit);
+  // MIDI needs no tap, so the LPD8 is found straight away
+  midi.start();
+  // iPhones only allow sound after a touch: the first touch anywhere turns it on
+  const first = () => { start(); };
+  document.addEventListener("pointerdown", first, { capture: true, once: true });
+  document.addEventListener("keydown", first, { capture: true, once: true });
 }
 
-async function start() {
-  $("#startBtn").textContent = "Loading sounds…";
-  await engine.init();
-  engine.resume();
-  for (const k in engine.global) engine.set(k, engine.global[k], true);
-  engine.setBpm(seq.bpm);
-  try { userSamples = await loadSamples(engine.ctx); } catch (e) { console.warn(e); }
-  await selectKit(state.kit);
-  ready = true;
-  $("#splash").classList.add("gone");
-  midi.start();
-  takeRec.init().catch((e) => console.warn("take recorder", e));
-  Object.keys(uiDirty).forEach((k) => (uiDirty[k] = true));
+let starting = null;
+function start() {
+  starting ||= (async () => {
+    await engine.init();
+    engine.resume();
+    for (const k in engine.global) engine.set(k, engine.global[k], true);
+    engine.setBpm(seq.bpm);
+    try { userSamples = await loadSamples(engine.ctx); } catch (e) { console.warn(e); }
+    await selectKit(state.kit);
+    ready = true;
+    if (pending) { const [i, v, src] = pending; pending = null; hit(i, v, src); }
+    takeRec.init().catch((e) => console.warn("take recorder", e));
+    Object.keys(uiDirty).forEach((k) => (uiDirty[k] = true));
+  })();
+  return starting;
 }
 
 boot();
