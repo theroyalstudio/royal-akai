@@ -788,8 +788,8 @@ function songRestore() {
 
 function renderSong() {
   const has = !!song.buf;
-  $("#songEmpty").style.display = has ? "none" : "flex";
-  $("#songInfo").textContent = has ? `${song.name} · ${fmtT(song.duration)}` : "No song";
+  $("#songEmpty").style.display = has || song.tracks.length || song.playing ? "none" : "flex";
+  $("#songInfo").textContent = has ? `${song.name} · ${fmtT(song.duration)}` : "No song, empty timeline";
   $("#songPlay").textContent = song.playing ? "Stop" : "Play";
   $("#songRec").textContent = songUI.rec ? "Stop recording" : "Record track";
   $("#songRec").classList.toggle("live", songUI.rec);
@@ -843,7 +843,7 @@ function drawSong() {
   const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
   const dur = song.duration; if (!dur) return;
   const lanes = song.tracks.length, laneH = lanes ? Math.min(8, 40 / lanes) : 0, waveH = h - lanes * (laneH + 2) - 4;
-  const pk = song.peaksFor(Math.floor(w));
+  const pk = song.peaksFor(Math.floor(w)) || [];
   g.fillStyle = "#5a5a5a";
   for (let x = 0; x < pk.length; x++) { const a = pk[x] * waveH * 0.48; g.fillRect(x, waveH / 2 - a, 1, Math.max(1, a * 2)); }
   song.tracks.forEach((tr, k) => {
@@ -937,7 +937,6 @@ function songStop() {
 song.onEnd = () => { if (songUI.pass) endPass(song.duration); if (songUI.rec) stopTrack(); seq.rec = false; if (songUI.follow && seq.playing) seq.stop(); uiDirty.transport = true; renderSong(); };
 
 async function startTrack() {
-  if (!song.buf) return toast("Load a song first");
   if (songUI.pass) endPass();
   if (takeRec.active) return toast("A take is recording");
   try { await takeRec.start(); } catch (e) { console.warn(e); return toast("Can't record here"); }
@@ -965,7 +964,6 @@ async function stopTrack() {
 $("#songIn").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) loadSong(f); });
 $("#songPlay").addEventListener("click", async () => {
   await start(); engine.resume(); await songRestore();
-  if (!song.buf) return toast("Load a song first");
   if (song.playing) { if (songUI.rec) await stopTrack(); songStop(); } else songPlay(song.pos);
 });
 $("#songRec").addEventListener("click", async () => {
@@ -1022,7 +1020,6 @@ function fxMove(n, v) {
   renderFx();
 }
 function startPass() {
-  if (!song.buf) return toast("Load a song first");
   if (songUI.rec) return toast("Stop recording the track first");
   if (!song.playing) songPlay(song.pos);
   songUI.pass = { key: songUI.fx, touched: {}, groups: new Set(), live: { ...song.fxNow(songUI.fx) } };
@@ -1058,7 +1055,6 @@ $("#movesClear").addEventListener("click", (e) => {
 // ---------- looper: the sequence over the song, adding what you play each time round ----------
 $("#loopRec").addEventListener("click", async () => {
   await start(); engine.resume(); await songRestore();
-  if (!song.buf) return toast("Load a song first");
   if (seq.rec && songUI.follow && song.playing) { seq.rec = false; uiDirty.transport = true; renderFx(); return toast("Loop playing. Record track to keep it"); }
   songUI.follow = true; seq.rec = true;
   if (!song.playing || !seq.playing) songPlay(song.position);
@@ -1070,7 +1066,7 @@ $("#loopClear").addEventListener("click", () => { seq.clear(); uiDirty.grid = tr
   const wrap = $(".songwrap");
   const at = (e) => { const r = wrap.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * song.duration; };
   let down = false;
-  wrap.addEventListener("pointerdown", (e) => { if (!song.buf || songUI.rec) return; e.preventDefault(); down = true; wrap.setPointerCapture(e.pointerId); song.pos = at(e); drawSong(); });
+  wrap.addEventListener("pointerdown", (e) => { if (!song.project || songUI.rec) return; e.preventDefault(); down = true; wrap.setPointerCapture(e.pointerId); song.pos = at(e); drawSong(); });
   wrap.addEventListener("pointermove", (e) => { if (down && !song.playing) { song.pos = at(e); drawSong(); } });
   const up = (e) => {
     if (!down) return; down = false;
@@ -1082,7 +1078,7 @@ $("#loopClear").addEventListener("click", () => { seq.clear(); uiDirty.grid = tr
 }
 const mixCache = {};
 async function mixFile(kind, b) {
-  if (!song.buf && !song.tracks.length) return toast("Load a song first");
+  if (!song.buf && !song.tracks.length) return toast("Nothing to mix yet");
   const name = `${(song.name || "Song").slice(0, 40)} mix`;
   if (mixCache[kind]) { const blob = mixCache[kind]; delete mixCache[kind]; b.textContent = kind === "mp3" ? "Mix MP3" : "Mix WAV"; return shareFile(blob, `${name}.${kind}`).then(reportShare); }
   b.textContent = "Mixing…";

@@ -128,7 +128,12 @@ export class Song {
   get ctx() { return this.e.ctx; }
   get name() { return this.project?.songName || ""; }
   get fx() { return this.project?.fx || FX_DEFAULT; }
-  get duration() { return this.buf ? this.buf.duration : 0; }
+  // with no song loaded, the tracks sit on an empty timeline: at least 10 minutes, and 5 more after the last track
+  get duration() {
+    if (this.buf) return this.buf.duration;
+    let end = 0; for (const t of this.tracks) end = Math.max(end, t.offset + t.pcm.length / 2 / t.sr);
+    return Math.max(600, end + 300);
+  }
   get position() { return this.playing ? Math.min(this.duration, this.ctx.currentTime - this.t0) : this.pos; }
   timeAt(t) { return t - this.t0; }
 
@@ -221,7 +226,7 @@ export class Song {
 
   // ---------- transport ----------
   play(from = this.pos, at = this.ctx.currentTime + 0.06) {
-    if (!this.buf) return;
+    if (!this.project) return;
     this.stop(true);
     from = Math.max(0, Math.min(from, this.duration - 0.01));
     this.t0 = at - from; this.playing = true;
@@ -229,8 +234,10 @@ export class Song {
       const c = this.chain(key); c.cancel(this.ctx.currentTime);
       scheduleMoves(c, this.fxOf(key), this.movesOf(key), this.bpm, from, at);
     }
-    const s = this.ctx.createBufferSource(); s.buffer = this.buf; s.connect(this.chain("song").input);
-    s.start(at, from);
+    let s;
+    if (this.buf) { s = this.ctx.createBufferSource(); s.buffer = this.buf; s.start(at, from); }
+    else { s = this.ctx.createConstantSource(); s.offset.value = 0; s.start(at); s.stop(at + this.duration - from); } // silent clock
+    s.connect(this.chain("song").input);
     s.onended = () => { if (this.srcs[0] === s && this.playing) { this.stop(); this.pos = 0; this.onEnd?.(); } };
     this.srcs = [s];
     for (const tr of this.tracks) if (!tr.muted) this.startTrack(tr, from, at);
@@ -284,7 +291,7 @@ export class Song {
   // ---------- rendering (faster than real time, effects included) ----------
   async render({ withSong = true, tracks = this.tracks.filter((t) => !t.muted) } = {}) {
     const sr = this.buf?.sampleRate || this.ctx.sampleRate;
-    let len = withSong ? this.duration : 0;
+    let len = withSong && this.buf ? this.buf.duration : 0;
     for (const tr of tracks) len = Math.max(len, tr.offset + tr.pcm.length / 2 / tr.sr);
     const echoes = (fx, m) => fx.echo > 0.01 || (m?.echo || []).some((p) => p[1] > 0.01);
     if (tracks.some((t) => echoes(t.fx, t.moves)) || (withSong && echoes(this.fx, this.project?.moves))) len += 2; // let echoes ring out
