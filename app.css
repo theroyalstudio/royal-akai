@@ -122,6 +122,10 @@ button, label.opt { font: inherit; color: inherit; background: none; border: 0; 
 .pastebox { display: flex; gap: 12px; align-items: center; }
 .pastearea:empty::before { content: attr(data-ph); color: var(--quiet); }
 .pastearea { flex: 1; background: transparent; color: var(--ink); border: 0; border-bottom: 1px solid var(--rule); font: inherit; font-size: 16px; padding: 8px 0; min-height: 22px; max-height: 40px; overflow: hidden; white-space: nowrap; outline: none; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+.songwrap { position: relative; height: 150px; flex: none; background: #0d0d0d; touch-action: none; cursor: pointer; }
+.songwrap canvas { width: 100%; height: 100%; display: block; }
+.opt.rec { color: var(--red); }
+body.dropping #app { outline: 1px dashed var(--ink); outline-offset: -6px; }
 .waveempty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px; color: var(--quiet); font-size: 12px; }
 .assign { display: inline-flex; gap: 6px; }
 .assign button { width: 28px; height: 28px; border-radius: 3px; font-size: 12px; color: #000; text-align: center; font-variant-numeric: tabular-nums; }

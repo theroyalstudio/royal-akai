@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=9">
+<link rel="stylesheet" href="app.css?v=10">
 </head>
 <body>
 <div id="app">
@@ -33,6 +33,7 @@
     <button type="button" class="tab" data-tab="seq" aria-pressed="false">Seq</button>
     <button type="button" class="tab" data-tab="kits" aria-pressed="false">Kits</button>
     <button type="button" class="tab" data-tab="sample" aria-pressed="false">Sample</button>
+    <button type="button" class="tab" data-tab="song" aria-pressed="false">Song</button>
     <button type="button" class="tab" data-tab="save" aria-pressed="false">Save</button>
     <button type="button" class="tab" data-tab="midi" aria-pressed="false">Midi</button>
   </nav>
@@ -96,7 +97,37 @@
       </div>
       <div class="row"><span class="label">Put on pad</span><span id="assign" class="assign"></span></div>
       <p class="note">Photos takes the sound of a video from your gallery. Files opens sound files and voice memos (in Voice Memos tap ··· then Save to Files).</p>
+      <p class="note">On a computer, drag a video or sound file onto the page.</p>
       <p class="note">From the Photos app: open a video, tap Share, then Copy. Come back here and tap Paste. If that doesn't take, open this page in Safari, load the video with Photos, trim it and tap Copy, then Paste here. Nothing is uploaded.</p>
+    </section>
+
+    <section id="tab-song" class="panel">
+      <div class="row">
+        <label class="opt big">Load song<input id="songIn" type="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.aif,.aiff,.caf,.flac,.mov,.mp4" hidden></label>
+        <span id="songInfo" class="label right">No song</span>
+      </div>
+      <div class="songwrap">
+        <canvas id="songWave"></canvas>
+        <div class="waveempty" id="songEmpty">Load a long song, like a jam from your synth, or drag it here on a computer. Then record the pads over it: every recording becomes a new track, and the song itself is never touched.</div>
+      </div>
+      <div class="row">
+        <button id="songPlay" type="button" class="opt big">Play</button>
+        <button id="songRec" type="button" class="opt big rec">Record track</button>
+        <button id="songBack" type="button" class="opt big">To start</button>
+        <span id="songPos" class="label right">0:00</span>
+      </div>
+      <div class="row">
+        <button id="songFollow" type="button" class="opt" aria-pressed="false">Sequence locks to song</button>
+        <button id="songLevel" type="button" class="opt">Song level 100%</button>
+        <button id="songRemove" type="button" class="opt">Remove song</button>
+      </div>
+      <h2 class="section-label">Tracks</h2>
+      <ol id="tracks" class="list"></ol>
+      <div class="row">
+        <button id="mixWav" type="button" class="opt">Mix WAV</button>
+        <button id="mixMp3" type="button" class="opt">Mix MP3</button>
+      </div>
+      <p class="note">Each track's WAV starts at 0:00 of the song, so in Ableton drop the song and every track at bar 1 and they line up. MIDI uses the tempo at the bottom, so set it to the song's tempo first. With "Sequence locks to song" on, the sequence starts in time with the song, counted from 0:00.</p>
     </section>
 
     <section id="tab-save" class="panel">
@@ -129,7 +160,7 @@
       <div id="mapView" class="mapview"></div>
       <h2 class="section-label">Activity</h2>
       <div id="monitor" class="monitor"></div>
-      <p class="note">Royal Akai version 9</p>
+      <p class="note">Royal Akai version 10</p>
     </section>
   </main>
 
@@ -148,6 +179,6 @@
 
 <div id="learnBox" class="learnbox" hidden><span id="learnText"></span><button id="learnStop" type="button" class="opt">Done</button></div>
 
-<script type="module" src="js/app.js?v=9"></script>
+<script type="module" src="js/app.js?v=10"></script>
 </body>
 </html>

@@ -47,14 +47,15 @@ export class Seq {
 
   toggle(t, s, v = 0.85) { this.pat.vel[t][s] = this.pat.vel[t][s] ? 0 : v; this.pat.off[t][s] = 0; }
 
-  start() {
+  // at / step: start on a given audio-clock time and step (used to lock to a song)
+  start(at, step = 0) {
     if (this.playing) return;
     const c = this.e.ctx; if (!c) return;
     this.playing = true;
-    this.step = 0;
+    this.step = step % 16;
     this.bars = 0;
     if (this.chain) this.cur = this.chainList()[0];
-    this.nextTime = c.currentTime + 0.05;
+    this.nextTime = at ?? c.currentTime + 0.05;
     this.queue = [];
     this.timer = setInterval(() => this.tick(), 20);
     this.tick();

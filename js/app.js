@@ -3,7 +3,8 @@ import { Engine, PARAMS, bpmOf } from "./audio.js";
 import { Midi } from "./midi.js";
 import { Seq } from "./seq.js";
 import { Recorder, saveSample, loadSamples, deleteSample, autoTrim, crop, drawWave, decode, micError, extractByPlaying } from "./sampler.js";
-import { TakeRecorder, saveTake, listTakes, deleteTake, wavBlob, mp3Blob, takeMidi, patternMidi, shareFile, fileStamp } from "./take.js";
+import { TakeRecorder, saveTake, listTakes, deleteTake, wavBlob, mp3Blob, takeMidi, patternMidi, midiBlob, shareFile, fileStamp } from "./take.js";
+import { Song } from "./song.js";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -259,6 +260,7 @@ takeRec.onLimit = () => stopTake();
 
 $("#take").addEventListener("click", async () => {
   await start(); engine.resume();
+  if (songUI.rec) return stopTrack();
   if (takeRec.active) return stopTake();
   try { await takeRec.start(); toast("Recording take"); }
   catch (e) { console.warn(e); toast("Can't record here"); }
@@ -549,6 +551,7 @@ function showTab(name) {
   if (name === "sample") requestAnimationFrame(renderWave);
   if (name === "midi") uiDirty.midi = true;
   if (name === "save") { renderTakes(); renderSessions(); }
+  if (name === "song") { renderSong(); start().then(songRestore); }
 }
 $(".tabs").addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (b) showTab(b.dataset.tab); });
 
@@ -756,6 +759,226 @@ $("#pasteArea").addEventListener("paste", (e) => {
 $("#pasteArea").addEventListener("input", (e) => { const t = e.target.textContent; e.target.textContent = ""; if (t.includes(CLIP)) { usePasted(t); pasteBox(false); } });
 $("#pasteCancel").addEventListener("click", () => pasteBox(false));
 
+// ---------- song mode ----------
+const song = new Song(engine);
+const songUI = { rec: false, follow: false, lat: 0, restored: null };
+const fmtT = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
+const TRACK_COLORS = PAD_COLORS;
+
+function songRestore() {
+  songUI.restored ||= song.restore().then((ok) => { renderSong(); renderTracks(); return ok; }).catch((e) => console.warn(e));
+  return songUI.restored;
+}
+
+function renderSong() {
+  const has = !!song.buf;
+  $("#songEmpty").style.display = has ? "none" : "flex";
+  $("#songInfo").textContent = has ? `${song.name} · ${fmtT(song.duration)}` : "No song";
+  $("#songPlay").textContent = song.playing ? "Stop" : "Play";
+  $("#songRec").textContent = songUI.rec ? "Stop recording" : "Record track";
+  $("#songRec").classList.toggle("live", songUI.rec);
+  press($("#songFollow"), songUI.follow);
+  $("#songLevel").textContent = `Song level ${Math.round(song.level * 100)}%`;
+  drawSong();
+}
+
+function drawSong() {
+  const c = $("#songWave"); if (!c.clientWidth) return;
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w * dpr) { c.width = w * dpr; c.height = h * dpr; }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const dur = song.duration; if (!dur) return;
+  const lanes = song.tracks.length, laneH = lanes ? Math.min(8, 40 / lanes) : 0, waveH = h - lanes * (laneH + 2) - 4;
+  const pk = song.peaksFor(Math.floor(w));
+  g.fillStyle = "#5a5a5a";
+  for (let x = 0; x < pk.length; x++) { const a = pk[x] * waveH * 0.48; g.fillRect(x, waveH / 2 - a, 1, Math.max(1, a * 2)); }
+  song.tracks.forEach((tr, k) => {
+    const y = waveH + 4 + k * (laneH + 2), x0 = (tr.offset / dur) * w, x1 = ((tr.offset + tr.pcm.length / 2 / tr.sr) / dur) * w;
+    g.globalAlpha = tr.muted ? 0.25 : 1; g.fillStyle = TRACK_COLORS[k % 8]; g.fillRect(x0, y, Math.max(2, x1 - x0), laneH);
+  });
+  g.globalAlpha = 1;
+  if (songUI.rec && song.playing && takeRec.t0 != null) {
+    const a = Math.max(0, song.timeAt(takeRec.t0)), b = song.position;
+    g.fillStyle = "rgba(255,59,48,0.35)"; g.fillRect((a / dur) * w, 0, ((b - a) / dur) * w, h);
+  }
+  const x = (song.position / dur) * w;
+  g.fillStyle = songUI.rec ? "#ff3b30" : "#fff"; g.fillRect(Math.round(x), 0, 1.5, h);
+}
+
+function renderTracks() {
+  const list = $("#tracks"); list.innerHTML = "";
+  if (!song.tracks.length) { list.appendChild(el("li", "empty", "No tracks yet. Press Record track and play the pads.")); return; }
+  const base = (song.name || "Song").slice(0, 40);
+  song.tracks.forEach((tr, k) => {
+    const li = el("li");
+    const end = tr.offset + tr.pcm.length / 2 / tr.sr, hits = tr.events.filter((e) => e.k === "n").length;
+    li.innerHTML = `<span class="no" style="color:${TRACK_COLORS[k % 8]}">${k + 1}</span>
+      <div><p class="name">${esc(tr.name)}</p><p class="meta">${fmtT(Math.max(0, tr.offset))} to ${fmtT(end)} · ${esc(tr.kit || "")} · ${hits} hits</p></div>
+      <div class="acts"></div>`;
+    const acts = li.querySelector(".acts");
+    const btn = (label, fn) => { const b = el("button", null, label); b.type = "button"; b.addEventListener("click", () => fn(b)); acts.appendChild(b); return b; };
+    btn(tr.muted ? "Unmute" : "Mute", async () => {
+      tr.muted = !tr.muted; await song.updateTrack(tr);
+      if (song.playing) song.play(song.position);
+      renderTracks(); drawSong();
+    });
+    btn("WAV", () => shareFile(wavBlob(song.stem(tr)), `${base} ${tr.name}.wav`).then(reportShare));
+    btn("MIDI", () => {
+      const off = tr.offset;
+      const notes = tr.events.filter((e) => e.k === "n").map((e) => ({ ...e, t: Math.max(0, off + e.t) }));
+      const ccs = tr.events.filter((e) => e.k === "c").map((e) => ({ ...e, t: Math.max(0, off + e.t) }));
+      shareFile(midiBlob({ bpm: seq.bpm, notes, ccs, name: tr.name }), `${base} ${tr.name} ${seq.bpm}bpm.mid`).then(reportShare);
+    });
+    btn("Delete", async (b) => {
+      if (b.textContent !== "Sure?") { b.textContent = "Sure?"; setTimeout(() => (b.textContent = "Delete"), 2500); return; }
+      await song.deleteTrack(tr); if (song.playing) song.play(song.position); renderTracks(); drawSong();
+    });
+    list.appendChild(li);
+  });
+}
+
+async function loadSong(f) {
+  await start(); engine.resume(); await songRestore();
+  if (songUI.rec) await stopTrack();
+  if (seq.playing && songUI.follow) seq.stop();
+  $("#songInfo").textContent = "Reading…";
+  try {
+    await song.load(f, (p) => ($("#songInfo").textContent = `Extracting ${Math.round(p * 100)}%`));
+    renderSong(); toast(`${song.name} loaded`);
+  } catch (e) { console.warn(e); $("#songInfo").textContent = "Can't read that file"; }
+}
+
+function songPlay(from) {
+  song.play(from);
+  if (songUI.follow) {
+    // start the sequence on the next step of a grid counted from 0:00 of the song
+    if (seq.playing) seq.stop();
+    const sd = seq.stepDur, k = Math.ceil(Math.max(0, from) / sd - 1e-6);
+    seq.start(song.t0 + k * sd, k);
+  }
+  uiDirty.transport = true; uiDirty.grid = true;
+  renderSong();
+}
+function songStop() {
+  song.stop();
+  if (songUI.follow && seq.playing) seq.stop();
+  uiDirty.transport = true; uiDirty.grid = true;
+  renderSong();
+}
+song.onEnd = () => { if (songUI.rec) stopTrack(); if (songUI.follow && seq.playing) seq.stop(); uiDirty.transport = true; renderSong(); };
+
+async function startTrack() {
+  if (!song.buf) return toast("Load a song first");
+  if (takeRec.active) return toast("A take is recording");
+  try { await takeRec.start(); } catch (e) { console.warn(e); return toast("Can't record here"); }
+  songUI.rec = true; songUI.seqRan = seq.playing || songUI.follow;
+  if (!song.playing) songPlay(song.pos);
+  renderSong();
+}
+async function stopTrack() {
+  if (!songUI.rec) return;
+  songUI.rec = false;
+  const t0 = takeRec.t0 ?? takeRec.startedAt;
+  const n = song.tracks.length + 1;
+  const take = takeRec.stop({ name: `Track ${n}`, bpm: seq.bpm, kit: KITS[state.kit].name });
+  // live playing is heard late by the output latency: pull the track back by that much.
+  // a sequence locked to the song is already on time, so it isn't moved.
+  const lat = songUI.seqRan ? 0 : (engine.ctx.outputLatency || 0) + (engine.ctx.baseLatency || 0);
+  uiDirty.transport = true;
+  if (take.dur < 0.3 || !take.events.length) { renderSong(); return toast("Nothing played, no track"); }
+  const tr = { id: take.id, created: take.created, name: take.name, kit: take.kit, bpm: take.bpm, sr: take.sr, pcm: take.pcm, events: take.events, offset: song.timeAt(t0) - lat, lat, muted: false };
+  const kept = await song.addTrack(tr);
+  toast(kept ? `${tr.name} saved` : `${tr.name} kept until you close the app`);
+  renderTracks(); renderSong();
+}
+
+$("#songIn").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) loadSong(f); });
+$("#songPlay").addEventListener("click", async () => {
+  await start(); engine.resume(); await songRestore();
+  if (!song.buf) return toast("Load a song first");
+  if (song.playing) { if (songUI.rec) await stopTrack(); songStop(); } else songPlay(song.pos);
+});
+$("#songRec").addEventListener("click", async () => {
+  await start(); engine.resume(); await songRestore();
+  songUI.rec ? stopTrack() : startTrack();
+});
+$("#songBack").addEventListener("click", () => { if (songUI.rec) return; if (song.playing) songPlay(0); else { song.pos = 0; renderSong(); } $("#songPos").textContent = `${fmtT(song.position)} / ${fmtT(song.duration)}`; });
+$("#songFollow").addEventListener("click", () => {
+  songUI.follow = !songUI.follow;
+  if (song.playing && !songUI.rec) { if (songUI.follow) songPlay(song.position); else if (seq.playing) seq.stop(); }
+  uiDirty.transport = true; renderSong();
+});
+$("#songLevel").addEventListener("click", () => {
+  const L = [1, 0.7, 0.5, 0.3, 0]; song.level = L[(L.indexOf(song.level) + 1) % L.length] ?? 1;
+  if (song.songGain) song.songGain.gain.value = song.level;
+  song.saveMeta(); renderSong();
+});
+$("#songRemove").addEventListener("click", async (e) => {
+  const b = e.currentTarget;
+  if (b.textContent !== "Sure?") { b.textContent = "Sure?"; setTimeout(() => (b.textContent = "Remove song"), 2500); return; }
+  b.textContent = "Remove song";
+  if (songUI.rec) await stopTrack();
+  songStop(); await song.remove(); renderSong();
+});
+{
+  // touch or drag on the song to move the play position
+  const wrap = $(".songwrap");
+  const at = (e) => { const r = wrap.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * song.duration; };
+  let down = false;
+  wrap.addEventListener("pointerdown", (e) => { if (!song.buf || songUI.rec) return; e.preventDefault(); down = true; wrap.setPointerCapture(e.pointerId); song.pos = at(e); drawSong(); });
+  wrap.addEventListener("pointermove", (e) => { if (down && !song.playing) { song.pos = at(e); drawSong(); } });
+  const up = (e) => {
+    if (!down) return; down = false;
+    const t = at(e);
+    if (song.playing) songPlay(t); else { song.pos = t; renderSong(); }
+    $("#songPos").textContent = `${fmtT(song.position)} / ${fmtT(song.duration)}`;
+  };
+  wrap.addEventListener("pointerup", up); wrap.addEventListener("pointercancel", () => (down = false));
+}
+const mixCache = {};
+async function mixFile(kind, b) {
+  if (!song.buf && !song.tracks.length) return toast("Load a song first");
+  const name = `${(song.name || "Song").slice(0, 40)} mix`;
+  if (mixCache[kind]) { const blob = mixCache[kind]; delete mixCache[kind]; b.textContent = kind === "mp3" ? "Mix MP3" : "Mix WAV"; return shareFile(blob, `${name}.${kind}`).then(reportShare); }
+  b.textContent = "Mixing…";
+  try {
+    const m = await song.mix();
+    if (kind === "wav") { mixCache.wav = wavBlob(m); }
+    else mixCache.mp3 = await mp3Blob(m, (p) => (b.textContent = `MP3 ${Math.round(p * 100)}%`));
+    // phones only open the share sheet straight from a tap: second tap shares
+    b.textContent = `Share ${kind.toUpperCase()}`;
+    if (!navigator.canShare) mixFile(kind, b);
+  } catch (e) { console.warn(e); b.textContent = kind === "mp3" ? "Mix MP3" : "Mix WAV"; toast("Mix failed"); }
+}
+$("#mixWav").addEventListener("click", (e) => mixFile("wav", e.currentTarget));
+$("#mixMp3").addEventListener("click", (e) => mixFile("mp3", e.currentTarget));
+function songFrame() {
+  if ($("#tab-song").classList.contains("on") && (song.playing || songUI.rec)) {
+    drawSong();
+    $("#songPos").textContent = `${fmtT(song.position)} / ${fmtT(song.duration)}`;
+  }
+  requestAnimationFrame(songFrame);
+}
+requestAnimationFrame(songFrame);
+
+// ---------- drag and drop (computer) ----------
+{
+  let depth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  document.addEventListener("dragenter", (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth++; document.body.classList.add("dropping"); });
+  document.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; document.body.classList.remove("dropping"); } });
+  document.addEventListener("dragover", (e) => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
+  document.addEventListener("drop", async (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); depth = 0; document.body.classList.remove("dropping");
+    const f = [...e.dataTransfer.files][0]; if (!f) return;
+    await start();
+    if (/\.json$/i.test(f.name)) { $("#sessFile").files = e.dataTransfer.files; $("#sessFile").dispatchEvent(new Event("change")); return; }
+    if ($("#tab-song").classList.contains("on")) return loadSong(f);
+    showTab("sample"); loadBlob(f);
+  });
+}
+
 // ---------- MIDI ----------
 const midiLog = [];
 const midi = new Midi({
@@ -845,7 +1068,7 @@ setInterval(() => { if (midi.health() !== $("#led").dataset.h) uiDirty.led = tru
 // computer keyboard, handy on a Mac
 const KEYS = { z: 0, x: 1, c: 2, v: 3, a: 4, s: 5, d: 6, f: 7 };
 window.addEventListener("keydown", (e) => {
-  if (e.repeat || /SELECT|INPUT/.test(e.target.tagName)) return;
+  if (e.repeat || /SELECT|INPUT|TEXTAREA/.test(e.target.tagName) || e.target.isContentEditable) return;
   if (e.key in KEYS) hit(KEYS[e.key], 0.85, "touch");
   if (e.key === " ") { e.preventDefault(); $("#play").click(); }
 });
@@ -919,4 +1142,4 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !reloaded && !seq.playing && !takeRec.active) { reloaded = true; location.reload(); } });
 }
 
-window.__ra = { engine, seq, midi, state, hit, setParam, selectKit, takeRec, stopTake };
+window.__ra = { engine, seq, midi, state, hit, setParam, selectKit, takeRec, stopTake, song, songUI };
