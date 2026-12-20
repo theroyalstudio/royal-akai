@@ -31,18 +31,51 @@ export function makeChain(ctx, dest) {
   input.connect(hp).connect(lp).connect(vol).connect(dest);
   vol.connect(send).connect(delay).connect(tone).connect(fb).connect(delay);
   tone.connect(dest);
+  const groups = { tone: [lp.frequency, lp.Q, hp.frequency, hp.Q], vol: [vol.gain], echo: [send.gain] };
   return {
     input,
-    set(fx, bpm, now) {
-      const at = (p, v) => (now == null ? (p.value = v) : p.setTargetAtTime(v, now, 0.02));
-      const f = fx.filter, q = 0.7 + fx.res * 16;
-      at(lp.frequency, f < 0.47 ? lpHz(f) : 20000); at(lp.Q, f < 0.47 ? q : 0.7);
-      at(hp.frequency, f > 0.53 ? hpHz(f) : 10); at(hp.Q, f > 0.53 ? q : 0.7);
-      at(vol.gain, Math.pow(fx.vol / 0.8, 2));
-      at(send.gain, fx.echo * 0.8);
-      at(delay.delayTime, Math.min(1.9, (60 / (bpm || 90)) * 0.75)); // dotted eighth
+    // only: which groups to set (tone = filter + reso, vol, echo); all when left out
+    set(fx, bpm, now, only) {
+      const at = (p, v) => (now == null ? (p.value = v) : p.setTargetAtTime(v, now, 0.015));
+      if (!only || only.has("tone")) {
+        const f = fx.filter, q = 0.7 + fx.res * 16;
+        at(lp.frequency, f < 0.47 ? lpHz(f) : 20000); at(lp.Q, f < 0.47 ? q : 0.7);
+        at(hp.frequency, f > 0.53 ? hpHz(f) : 10); at(hp.Q, f > 0.53 ? q : 0.7);
+      }
+      if (!only || only.has("vol")) at(vol.gain, Math.pow(fx.vol / 0.8, 2));
+      if (!only || only.has("echo")) at(send.gain, fx.echo * 0.8);
+      if (!only) at(delay.delayTime, Math.min(1.9, (60 / (bpm || 90)) * 0.75)); // dotted eighth
+    },
+    cancel(now, only) {
+      for (const [g, ps] of Object.entries(groups)) if (!only || only.has(g)) for (const p of ps) { const v = p.value; p.cancelScheduledValues(0); p.setValueAtTime(v, now); }
     },
   };
+}
+
+// ---------- recorded effect moves (automation) ----------
+// moves: { filter: [[songTime, value], ...], res: [...], echo: [...], vol: [...] }
+export const GROUP = { filter: "tone", res: "tone", vol: "vol", echo: "echo" };
+function valueAt(pts, t) {
+  let lo = 0, hi = pts.length - 1, k = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (pts[m][0] <= t) { k = m; lo = m + 1; } else hi = m - 1; }
+  return k < 0 ? null : pts[k][1];
+}
+export function hasMoves(m) { return !!m && FX_KEYS.some((n) => m[n]?.length); }
+// the effect settings at a moment of the song: the dial setting, replaced by recorded moves
+export function fxAt(fx, moves, t) {
+  const o = { ...fx };
+  if (moves) for (const n of FX_KEYS) { const pts = moves[n]; if (pts?.length) { const v = valueAt(pts, t); if (v != null) o[n] = v; } }
+  return o;
+}
+// schedule a channel's moves from song time `from`, which sounds at audio time `at`
+function scheduleMoves(chain, fx, moves, bpm, from, at, skip) {
+  const only = skip ? new Set(["tone", "vol", "echo"].filter((g) => !skip.has(g))) : null;
+  if (only && !only.size) return;
+  chain.set(fxAt(fx, moves, from), bpm, at, only);
+  if (!hasMoves(moves)) return;
+  const times = new Set();
+  for (const n of FX_KEYS) if (moves[n] && (!only || only.has(GROUP[n]))) for (const [t] of moves[n]) if (t > from) times.add(t);
+  for (const t of [...times].sort((a, b) => a - b)) chain.set(fxAt(fx, moves, t), bpm, at + (t - from), only);
 }
 
 // ---------- storage ----------
@@ -166,6 +199,17 @@ export class Song {
     return c;
   }
   fxOf(key) { return key === "song" ? this.fx : this.tracks.find((t) => t.id === key)?.fx || FX_DEFAULT; }
+  movesOf(key) { return key === "song" ? this.project?.moves : this.tracks.find((t) => t.id === key)?.moves; }
+  setMoves(key, m) { if (key === "song") { if (this.project) this.project.moves = m; } else { const t = this.tracks.find((x) => x.id === key); if (t) t.moves = m; } this.saveFx(key); }
+  // what the dials of a channel are doing right now (recorded moves included)
+  fxNow(key) { return this.playing ? fxAt(this.fxOf(key), this.movesOf(key), this.position) : this.fxOf(key); }
+  // (re)start a channel's recorded moves from now; skip = groups being played by hand
+  reschedule(key, skip) {
+    if (!this.ctx || !this.playing) return;
+    const c = this.chain(key), now = this.ctx.currentTime;
+    c.cancel(now);
+    scheduleMoves(c, this.fxOf(key), this.movesOf(key), this.bpm, this.position, now, skip);
+  }
   setFx(key, name, v) {
     const fx = this.fxOf(key); if (fx === FX_DEFAULT) return;
     fx[name] = Math.min(1, Math.max(0, v));
@@ -181,6 +225,10 @@ export class Song {
     this.stop(true);
     from = Math.max(0, Math.min(from, this.duration - 0.01));
     this.t0 = at - from; this.playing = true;
+    for (const key of ["song", ...this.tracks.map((t) => t.id)]) {
+      const c = this.chain(key); c.cancel(this.ctx.currentTime);
+      scheduleMoves(c, this.fxOf(key), this.movesOf(key), this.bpm, from, at);
+    }
     const s = this.ctx.createBufferSource(); s.buffer = this.buf; s.connect(this.chain("song").input);
     s.start(at, from);
     s.onended = () => { if (this.srcs[0] === s && this.playing) { this.stop(); this.pos = 0; this.onEnd?.(); } };
@@ -201,6 +249,8 @@ export class Song {
     if (this.playing && !keepPos) this.pos = this.position;
     for (const s of this.srcs) { try { s.onended = null; s.stop(); } catch {} }
     this.srcs = []; this.playing = false;
+    // stopped: the dials go back to their settings
+    if (!keepPos && this.ctx) for (const [k, c] of this.chains) { c.cancel(this.ctx.currentTime); c.set(this.fxOf(k), this.bpm, this.ctx.currentTime); }
   }
 
   seek(t) {
@@ -236,14 +286,15 @@ export class Song {
     const sr = this.buf?.sampleRate || this.ctx.sampleRate;
     let len = withSong ? this.duration : 0;
     for (const tr of tracks) len = Math.max(len, tr.offset + tr.pcm.length / 2 / tr.sr);
-    if (tracks.some((t) => t.fx.echo > 0.01) || (withSong && this.fx.echo > 0.01)) len += 2; // let echoes ring out
+    const echoes = (fx, m) => fx.echo > 0.01 || (m?.echo || []).some((p) => p[1] > 0.01);
+    if (tracks.some((t) => echoes(t.fx, t.moves)) || (withSong && echoes(this.fx, this.project?.moves))) len += 2; // let echoes ring out
     const oc = new OfflineAudioContext(2, Math.ceil(len * sr) + 1, sr);
     if (withSong && this.buf) {
-      const c = makeChain(oc, oc.destination); c.set(this.fx, this.bpm);
+      const c = makeChain(oc, oc.destination); scheduleMoves(c, this.fx, this.project?.moves, this.bpm, 0, 0);
       const s = oc.createBufferSource(); s.buffer = this.buf; s.connect(c.input); s.start(0);
     }
     for (const tr of tracks) {
-      const c = makeChain(oc, oc.destination); c.set(tr.fx, this.bpm);
+      const c = makeChain(oc, oc.destination); scheduleMoves(c, tr.fx, tr.moves, this.bpm, 0, 0);
       const s = oc.createBufferSource(); s.buffer = this.trackBuffer(tr); s.connect(c.input);
       if (tr.offset >= 0) s.start(tr.offset); else s.start(0, -tr.offset);
     }

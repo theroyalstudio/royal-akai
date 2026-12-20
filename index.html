@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=13">
+<link rel="stylesheet" href="app.css?v=14">
 </head>
 <body>
 <div id="app">
@@ -124,6 +124,8 @@
       </div>
       <div class="row">
         <button id="songFollow" type="button" class="opt" aria-pressed="false">Sequence locks to song</button>
+        <button id="loopRec" type="button" class="opt rec">Loop</button>
+        <button id="loopClear" type="button" class="opt">Clear loop</button>
       </div>
       <h2 class="section-label">Effects on <span id="fxTarget">the song</span></h2>
       <div class="row fxrow">
@@ -137,12 +139,19 @@
         <button id="fxKnobs" type="button" class="opt" aria-pressed="false">LPD8 knobs 1–4 play these</button>
         <button id="fxReset" type="button" class="opt">Reset</button>
       </div>
+      <div class="row">
+        <button id="movesRec" type="button" class="opt big rec">Record moves</button>
+        <button id="movesClear" type="button" class="opt">Clear moves</button>
+        <span id="movesInfo" class="label right"></span>
+      </div>
       <h2 class="section-label">Tracks</h2>
       <ol id="tracks" class="list"></ol>
       <div class="row">
         <button id="mixWav" type="button" class="opt">Mix WAV</button>
         <button id="mixMp3" type="button" class="opt">Mix MP3</button>
       </div>
+      <p class="note">Record moves: after you've recorded a track, pick it, press Record moves and turn the dials or the LPD8 knobs while it plays back. Your moves are kept on that track and play by themselves from then on. Do it again over any part to redo just that part.</p>
+      <p class="note">Loop: the sequence locks to the song and records what you play on the pads, going round and round so you can add more each pass (one bar, pattern A to D on the Seq tab). Press Loop again to stop adding; the loop keeps playing. Press Record track to put it on a track.</p>
       <p class="note">Drag a dial up or down while it plays: the filter closes to the left of the middle and opens from the bottom on the right. Pick the song or a track number to choose what the dials change. With "LPD8 knobs" on, knobs 1 to 4 are filter, reso, echo and volume. Effects are saved and go into the mix and the WAVs.</p>
       <p class="note">Each track's WAV starts at 0:00 of the song, so in Ableton drop the song and every track at bar 1 and they line up. MIDI uses the tempo at the bottom, so set it to the song's tempo first. With "Sequence locks to song" on, the sequence starts in time with the song, counted from 0:00.</p>
     </section>
@@ -177,7 +186,7 @@
       <div id="mapView" class="mapview"></div>
       <h2 class="section-label">Activity</h2>
       <div id="monitor" class="monitor"></div>
-      <p class="note">Royal Akai version 13</p>
+      <p class="note">Royal Akai version 14</p>
     </section>
   </main>
 
@@ -196,6 +205,6 @@
 
 <div id="learnBox" class="learnbox" hidden><span id="learnText"></span><button id="learnStop" type="button" class="opt">Done</button></div>
 
-<script type="module" src="js/app.js?v=13"></script>
+<script type="module" src="js/app.js?v=14"></script>
 </body>
 </html>
