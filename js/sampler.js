@@ -196,11 +196,27 @@ export function drawWave(canvas, buf, s, e, color, vs = 0, ve = 1) {
   for (let x = 0; x < w; x++) {
     let mn = 1, mx = -1;
     const i0 = Math.floor(off + x * step), i1 = Math.max(i0 + 1, Math.floor(off + (x + 1) * step));
-    for (let i = i0; i < i1; i += stride) { const v = d[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
+    for (let i = i0; i < i1 && i < d.length; i += stride) { const v = d[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
+    if (mx < mn) continue;
     const pos = vs + (x / w) * (ve - vs);
-    const inside = pos >= s && pos <= e;
-    g.fillStyle = inside ? color : "#444";
+    g.fillStyle = pos >= s && pos <= e ? color : "#444";
     g.fillRect(x, h / 2 - (mx * h) / 2, 1, Math.max(1, ((mx - mn) * h) / 2));
   }
-
+  // trim markers: a line with a tab; a marker outside the zoomed view is pinned to the edge
+  const M = 9;
+  for (const [v, side] of [[s, 0], [e, 1]]) {
+    let x = ((v - vs) / (ve - vs)) * w;
+    const out = x < 0 || x > w;
+    x = Math.min(w - 1, Math.max(1, x));
+    g.fillStyle = "#fff";
+    g.globalAlpha = out ? 0.45 : 1;
+    g.fillRect(Math.round(x) - (side ? 1 : 0), 0, 1.5, h);
+    const tx = side ? x - M * 2 : x;
+    g.fillRect(tx, 0, M * 2, M * 2);
+    g.fillStyle = "#000";
+    g.font = "bold 11px Helvetica, Arial, sans-serif";
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(side ? "E" : "S", tx + M, M + 0.5);
+    g.globalAlpha = 1;
+  }
 }

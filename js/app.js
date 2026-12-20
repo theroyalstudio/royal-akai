@@ -556,8 +556,8 @@ $(".tabs").addEventListener("click", (e) => { const b = e.target.closest(".tab")
 const smp = { buf: null, s: 0, e: 1, vs: 0, ve: 1, rec: null, name: "Sample" };
 function renderWave() {
   drawWave($("#wave"), smp.buf, smp.s, smp.e, PAD_COLORS[state.sel], smp.vs, smp.ve);
-  const w = $(".wavewrap").clientWidth, toX = (v) => ((v - smp.vs) / (smp.ve - smp.vs)) * w;
-  for (const [h, v] of [["#hStart", smp.s], ["#hEnd", smp.e]]) { const x = toX(v); $(h).style.display = smp.buf && x >= -1 && x <= w + 1 ? "block" : "none"; $(h).style.left = x + "px"; }
+  if (smp.buf) $("#trimInfo").textContent = `${fmtSec(smp.s * smp.buf.duration)} to ${fmtSec(smp.e * smp.buf.duration)}`;
+  else $("#trimInfo").textContent = "";
   $("#zoomBtn").textContent = smp.vs > 0 || smp.ve < 1 ? "Full" : "Zoom";
   $("#waveEmpty").style.display = smp.buf ? "none" : "flex";
 }
@@ -634,6 +634,7 @@ $("#prevBtn").addEventListener("click", () => {
   s.start(0, smp.s * smp.buf.duration, (smp.e - smp.s) * smp.buf.duration);
 });
 function fmtSec(x) { return x >= 60 ? `${Math.floor(x / 60)}:${String(Math.round(x % 60)).padStart(2, "0")}` : `${x.toFixed(1)} s`; }
+$("#resetTrim").addEventListener("click", () => { if (smp.buf) { smp.s = 0; smp.e = 1; smp.vs = 0; smp.ve = 1; renderWave(); } });
 $("#zoomBtn").addEventListener("click", () => {
   if (!smp.buf) return;
   if (smp.vs > 0 || smp.ve < 1) { smp.vs = 0; smp.ve = 1; }
@@ -649,16 +650,27 @@ $("#resetPad").addEventListener("click", async () => {
   $("#recInfo").textContent = `Pad ${state.sel + 1} reset`;
 });
 
-for (const [id, which] of [["#hStart", "s"], ["#hEnd", "e"]]) {
-  const h = $(id);
-  h.addEventListener("pointerdown", (e) => { e.preventDefault(); h.setPointerCapture(e.pointerId); });
-  h.addEventListener("pointermove", (e) => {
-    if (!h.hasPointerCapture(e.pointerId)) return;
-    const r = $(".wavewrap").getBoundingClientRect();
-    const v = Math.min(1, Math.max(0, smp.vs + ((e.clientX - r.left) / r.width) * (smp.ve - smp.vs)));
-    if (which === "s") smp.s = Math.min(v, smp.e - 0.01); else smp.e = Math.max(v, smp.s + 0.01);
+{
+  // Touch or drag anywhere on the waveform: the nearer marker (start or end) follows the finger.
+  const wrap = $(".wavewrap");
+  let which = null;
+  const at = (e) => { const r = wrap.getBoundingClientRect(); return Math.min(1, Math.max(0, smp.vs + ((e.clientX - r.left) / r.width) * (smp.ve - smp.vs))); };
+  const move = (v) => {
+    const minGap = 0.005;
+    if (which === "s") smp.s = Math.min(v, smp.e - minGap); else smp.e = Math.max(v, smp.s + minGap);
+    smp.s = Math.max(0, smp.s); smp.e = Math.min(1, smp.e);
     renderWave();
+  };
+  wrap.addEventListener("pointerdown", (e) => {
+    if (!smp.buf) return;
+    e.preventDefault(); wrap.setPointerCapture(e.pointerId);
+    const v = at(e);
+    which = Math.abs(v - smp.s) <= Math.abs(v - smp.e) ? "s" : "e";
+    move(v);
   });
+  wrap.addEventListener("pointermove", (e) => { if (which && wrap.hasPointerCapture(e.pointerId)) move(at(e)); });
+  const end = () => { which = null; };
+  wrap.addEventListener("pointerup", end); wrap.addEventListener("pointercancel", end);
 }
 
 // ---------- MIDI ----------
@@ -816,6 +828,12 @@ function start() {
 
 boot();
 
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((r) => r.update()).catch(() => {});
+  // a new version took over: reload once so the screen shows it
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !reloaded && !seq.playing && !takeRec.active) { reloaded = true; location.reload(); } });
+}
 
 window.__ra = { engine, seq, midi, state, hit, setParam, selectKit, takeRec, stopTake };

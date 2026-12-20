@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=6">
+<link rel="stylesheet" href="app.css?v=7">
 </head>
 <body>
 <div id="app">
@@ -78,14 +78,14 @@
       </div>
       <div class="wavewrap">
         <canvas id="wave"></canvas>
-        <div class="handle" id="hStart"></div>
-        <div class="handle" id="hEnd"></div>
-        <div class="waveempty" id="waveEmpty">Record or load a sound, then drag the two lines to trim it.</div>
+        <div class="waveempty" id="waveEmpty">Record or load a sound. Then touch the waveform: the nearer marker, S (start) or E (end), follows your finger.</div>
       </div>
+      <p id="trimInfo" class="label"></p>
       <div class="row">
         <button id="prevBtn" type="button" class="opt">Preview</button>
         <button id="zoomBtn" type="button" class="opt">Zoom</button>
         <button id="trimBtn" type="button" class="opt">Auto trim</button>
+        <button id="resetTrim" type="button" class="opt">Whole</button>
         <button id="resetPad" type="button" class="opt">Reset pad</button>
       </div>
       <div class="row"><span class="label">Put on pad</span><span id="assign" class="assign"></span></div>
@@ -122,6 +122,7 @@
       <div id="mapView" class="mapview"></div>
       <h2 class="section-label">Activity</h2>
       <div id="monitor" class="monitor"></div>
+      <p class="note">Royal Akai version 7</p>
     </section>
   </main>
 
@@ -140,6 +141,6 @@
 
 <div id="learnBox" class="learnbox" hidden><span id="learnText"></span><button id="learnStop" type="button" class="opt">Done</button></div>
 
-<script type="module" src="js/app.js?v=6"></script>
+<script type="module" src="js/app.js?v=7"></script>
 </body>
 </html>
