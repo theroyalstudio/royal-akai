@@ -4,103 +4,134 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Royal Akai</title>
-<meta name="theme-color" content="#14110f">
+<meta name="description" content="A pocket MPC for the Akai LPD8.">
+<meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="light">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Royal Akai">
-<link rel="apple-touch-icon" href="icons/icon-180.png">
-<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="app.css?v=2">
 </head>
 <body>
 <div id="app">
-  <header class="top">
-    <div class="brand"><b>ROYAL</b><i>AKAI</i></div>
-    <div class="kitsel">
-      <button id="kitPrev" class="arrow" aria-label="Previous kit">‹</button>
-      <button id="kitName" class="lcd">BOOM BAP</button>
-      <button id="kitNext" class="arrow" aria-label="Next kit">›</button>
+  <header class="masthead">
+    <div class="masthead-row">
+      <h1 class="wordmark">Royal Akai</h1>
+      <button id="led" class="update led" type="button"><span class="dot"></span>Midi</button>
     </div>
-    <button id="led" class="led" aria-label="MIDI status"><span></span>MIDI</button>
+    <div class="status-row">
+      <button id="kitPrev" class="update" type="button" aria-label="Previous kit">←</button>
+      <button id="kitName" class="update kitname" type="button">Boom Bap</button>
+      <button id="kitNext" class="update" type="button" aria-label="Next kit">→</button>
+      <span id="status" class="status" aria-live="polite"></span>
+    </div>
   </header>
 
-  <nav class="tabs">
-    <button data-tab="knobs" class="on">KNOBS</button>
-    <button data-tab="seq">SEQ</button>
-    <button data-tab="kits">KITS</button>
-    <button data-tab="sample">SAMPLE</button>
-    <button data-tab="midi">MIDI</button>
+  <nav class="tabs" aria-label="Sections">
+    <button type="button" class="tab" data-tab="knobs" aria-pressed="true">Knobs</button>
+    <button type="button" class="tab" data-tab="seq" aria-pressed="false">Seq</button>
+    <button type="button" class="tab" data-tab="kits" aria-pressed="false">Kits</button>
+    <button type="button" class="tab" data-tab="sample" aria-pressed="false">Sample</button>
+    <button type="button" class="tab" data-tab="save" aria-pressed="false">Save</button>
+    <button type="button" class="tab" data-tab="midi" aria-pressed="false">Midi</button>
   </nav>
 
   <main class="screen">
     <section id="tab-knobs" class="panel on">
       <div id="knobs" class="knobs"></div>
-      <div class="row small">
-        <span class="hint">Pitch · Start · Decay act on</span>
-        <div class="seg" id="knobMode">
-          <button data-mode="all" class="on">ALL PADS</button>
-          <button data-mode="pad">PAD <b id="selPadNum">1</b></button>
-        </div>
+      <div class="row foot">
+        <span class="label">Pitch, start, decay change</span>
+        <span id="knobMode" class="opts">
+          <button type="button" data-mode="all" aria-pressed="true">All pads</button>
+          <button type="button" data-mode="pad" aria-pressed="false">Pad <span id="selPadNum">1</span></button>
+        </span>
       </div>
     </section>
 
     <section id="tab-seq" class="panel">
       <div id="grid" class="grid"></div>
-      <div class="row">
-        <div class="seg" id="patterns">
-          <button data-p="0" class="on">A</button><button data-p="1">B</button><button data-p="2">C</button><button data-p="3">D</button>
-        </div>
-        <button id="quant" class="chip on">QUANT</button>
-        <button id="clrRow" class="chip">CLR PAD</button>
-        <button id="clrAll" class="chip">CLR ALL</button>
+      <div class="row foot">
+        <span id="patterns" class="opts">
+          <button type="button" data-p="0" aria-pressed="true">A</button><button type="button" data-p="1">B</button><button type="button" data-p="2">C</button><button type="button" data-p="3">D</button>
+        </span>
+        <button id="chain" type="button" class="opt" aria-pressed="false">Chain</button>
+        <button id="quant" type="button" class="opt" aria-pressed="true">Quantize</button>
+      </div>
+      <div class="row foot">
+        <button id="copyPat" type="button" class="opt">Copy to next</button>
+        <button id="clrRow" type="button" class="opt">Clear pad</button>
+        <button id="clrAll" type="button" class="opt">Clear all</button>
       </div>
     </section>
 
     <section id="tab-kits" class="panel">
-      <div id="kitList" class="kitlist"></div>
+      <ol id="kitList" class="list"></ol>
     </section>
 
     <section id="tab-sample" class="panel">
       <div class="row">
-        <button id="recBtn" class="chip big rec">● REC</button>
-        <label class="chip big">LOAD FILE<input id="fileIn" type="file" accept="audio/*" hidden></label>
-        <span id="recInfo" class="lcd mini">READY</span>
+        <button id="recBtn" type="button" class="opt big">Record</button>
+        <label class="opt big">Load file<input id="fileIn" type="file" accept="audio/*" hidden></label>
+        <span id="recInfo" class="label right">Ready</span>
       </div>
       <div class="wavewrap">
         <canvas id="wave"></canvas>
         <div class="handle" id="hStart"></div>
         <div class="handle" id="hEnd"></div>
-        <div class="waveempty" id="waveEmpty">Record or load a sound, then drag the two handles to trim it.</div>
+        <div class="waveempty" id="waveEmpty">Record or load a sound, then drag the two lines to trim it.</div>
       </div>
       <div class="row">
-        <button id="prevBtn" class="chip">▶ PREVIEW</button>
-        <button id="trimBtn" class="chip">AUTO TRIM</button>
-        <button id="resetPad" class="chip">RESET PAD</button>
+        <button id="prevBtn" type="button" class="opt">Preview</button>
+        <button id="trimBtn" type="button" class="opt">Auto trim</button>
+        <button id="resetPad" type="button" class="opt">Reset pad</button>
       </div>
-      <div class="row small"><span class="hint">Assign to pad</span><div id="assign" class="assign"></div></div>
+      <div class="row"><span class="label">Put on pad</span><span id="assign" class="assign"></span></div>
+    </section>
+
+    <section id="tab-save" class="panel">
+      <h2 class="section-label">Takes</h2>
+      <p class="note">Press <b>Take</b> below the screen, play, press it again. Everything you hear is kept as audio and as MIDI.</p>
+      <div class="row">
+        <button id="bounce" type="button" class="opt">Bounce <span id="bounceBars">4</span> bars of the sequence</button>
+        <button id="bounceMore" type="button" class="opt" aria-label="More bars">+</button>
+        <button id="patMidi" type="button" class="opt">Sequence as MIDI</button>
+      </div>
+      <ol id="takes" class="list"></ol>
+      <h2 class="section-label">Sessions</h2>
+      <p class="note">A session keeps the kit, patterns, tempo, swing, knobs and your samples.</p>
+      <div class="row">
+        <input id="sessName" class="field" type="text" placeholder="Session name" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+        <button id="sessSave" type="button" class="opt">Save</button>
+        <label class="opt">Open file<input id="sessFile" type="file" accept=".json,application/json" hidden></label>
+      </div>
+      <ol id="sessions" class="list"></ol>
     </section>
 
     <section id="tab-midi" class="panel">
       <div id="midiStatus" class="midistatus"></div>
-      <div id="devices" class="devices"></div>
+      <ol id="devices" class="list"></ol>
       <div class="row">
-        <button id="learnPads" class="chip">LEARN PADS</button>
-        <button id="learnKnobs" class="chip">LEARN KNOBS</button>
-        <button id="resetMap" class="chip">RESET</button>
+        <button id="learnPads" type="button" class="opt">Learn pads</button>
+        <button id="learnKnobs" type="button" class="opt">Learn knobs</button>
+        <button id="resetMap" type="button" class="opt">Reset</button>
       </div>
       <div id="mapView" class="mapview"></div>
+      <h2 class="section-label">Activity</h2>
       <div id="monitor" class="monitor"></div>
     </section>
   </main>
 
   <section class="transport">
-    <button id="play" class="tbtn play" aria-label="Play">▶</button>
-    <button id="rec" class="tbtn recb" aria-label="Record">●</button>
-    <div class="dial" id="bpmDial"><small>BPM</small><b id="bpmVal">90</b></div>
-    <div class="dial" id="swingDial"><small>SWING</small><b id="swingVal">50%</b></div>
-    <button id="tap" class="tbtn tap">TAP</button>
+    <button id="play" type="button" class="cell"><small>Seq</small><b>Play</b></button>
+    <button id="rec" type="button" class="cell"><small>Seq</small><b>Rec</b></button>
+    <div id="bpmDial" class="cell dial"><small>BPM</small><b id="bpmVal">90</b></div>
+    <div id="swingDial" class="cell dial"><small>Swing</small><b id="swingVal">50%</b></div>
+    <button id="tap" type="button" class="cell"><small>Tempo</small><b>Tap</b></button>
+    <button id="take" type="button" class="cell take"><small id="takeTime">Record</small><b>Take</b></button>
   </section>
 
   <section id="pads" class="pads"></section>
@@ -108,15 +139,15 @@
 
 <div id="splash" class="splash">
   <div class="splashin">
-    <div class="logo"><b>ROYAL</b><i>AKAI</i></div>
-    <p>POCKET MPC</p>
-    <button id="startBtn">TAP TO START</button>
-    <small id="splashNote"></small>
+    <h1 class="wordmark big">Royal Akai</h1>
+    <p class="label">Pocket MPC for the LPD8</p>
+    <button id="startBtn" type="button">Tap to start</button>
+    <p id="splashNote" class="note"></p>
   </div>
 </div>
 
-<div id="learnBox" class="learnbox" hidden><b id="learnText"></b><button id="learnStop" class="chip">DONE</button></div>
+<div id="learnBox" class="learnbox" hidden><span id="learnText"></span><button id="learnStop" type="button" class="opt">Done</button></div>
 
-<script type="module" src="js/app.js"></script>
+<script type="module" src="js/app.js?v=2"></script>
 </body>
 </html>

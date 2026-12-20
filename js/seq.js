@@ -34,7 +34,12 @@ export class Seq {
     this.queue = [];
     this.skip = null;
     this.muted = new Array(TRACKS).fill(false);
+    this.chain = false;   // play the patterns that have notes, one bar each, in order
+    this.onBar = null;
   }
+
+  empty(i) { return this.patterns[i].vel.every((r) => r.every((v) => !v)); }
+  chainList() { const l = [0, 1, 2, 3].filter((i) => !this.empty(i)); return l.length ? l : [this.cur]; }
 
   get pat() { return this.patterns[this.cur]; }
   get stepDur() { return 60 / this.bpm / 4; }
@@ -47,6 +52,8 @@ export class Seq {
     const c = this.e.ctx; if (!c) return;
     this.playing = true;
     this.step = 0;
+    this.bars = 0;
+    if (this.chain) this.cur = this.chainList()[0];
     this.nextTime = c.currentTime + 0.05;
     this.queue = [];
     this.timer = setInterval(() => this.tick(), 20);
@@ -68,6 +75,15 @@ export class Seq {
       this.schedule(this.step, this.nextTime);
       this.nextTime += this.stepDur;
       this.step = (this.step + 1) % STEPS;
+      if (this.step === 0) {
+        this.bars = (this.bars || 0) + 1;
+        if (this.chain) {
+          const l = this.chainList();
+          const k = l.indexOf(this.cur);
+          this.cur = l[(k + 1) % l.length];
+        }
+        this.onBar?.(this.bars);
+      }
     }
   }
 
@@ -115,10 +131,10 @@ export class Seq {
     else { this.pat.vel[track].fill(0); this.pat.off[track].fill(0); }
   }
 
-  toJSON() { return { bpm: this.bpm, swing: this.swing, patterns: this.patterns, cur: this.cur, quant: this.quant }; }
+  toJSON() { return { bpm: this.bpm, swing: this.swing, patterns: this.patterns, cur: this.cur, quant: this.quant, chain: this.chain }; }
   load(o) {
     if (!o) return;
     if (o.patterns?.length === 4) this.patterns = o.patterns;
-    this.bpm = o.bpm || 90; this.swing = o.swing || 0; this.cur = o.cur || 0; this.quant = o.quant ?? true;
+    this.bpm = o.bpm || 90; this.swing = o.swing || 0; this.cur = o.cur || 0; this.quant = o.quant ?? true; this.chain = !!o.chain;
   }
 }

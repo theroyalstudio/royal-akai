@@ -2,7 +2,9 @@
 
 A pocket MPC for the iPhone and the Akai LPD8. Eight pads, eight knobs, six built-in hip-hop kits, filter, resonance, reverb, delay, drive and bitcrusher, a 16-step sequencer with swing and live recording, and a sampler that records from the mic.
 
-It's a plain web app: no build step, no accounts, no API keys. Open it once, save it to the home screen, and it also works offline.
+It's a plain web app on GitHub Pages: no build step, no server, no accounts, no API keys. Everything you make stays on the phone. Open it once, save it to the home screen, and it also works offline.
+
+It uses the same design as the Matéria Prima family of apps (Helvetica, black on white, hairlines). The only colour is the pads', and each pad keeps its colour in the sequencer and on the knobs.
 
 **Open it:** https://theroyalstudio.github.io/royal-akai/
 
@@ -41,6 +43,20 @@ The app doesn't trust fixed numbers. It starts from the factory defaults (pads: 
 | SEQ | 8×16 grid, four patterns A–D. Tap a pad's number to select it, double-tap to mute it. |
 | SAMPLE | Record (up to 10 s) or load an audio file, drag the handles to trim, tap a pad number to assign it. Samples are saved on the phone, per kit. |
 
+## Saving and sharing
+
+Everything is on the **Save** tab, and every file goes through the iPhone share sheet, so AirDrop to the Mac, Save to Files, or Messages all work.
+
+- **Take**: press TAKE (bottom right), play, press it again. The take keeps the audio and the MIDI of everything you heard, pads, sequencer and knob turns. Each take shares as **WAV**, **MP3** (192 kbps; it encodes on the phone first, then tap Share MP3) and **MIDI**.
+- **Bounce**: records 1 to 16 bars of the sequence as a take, with the reverb and echo tails.
+- **Sequence as MIDI**: the current pattern, or the chain, exactly on the grid with swing.
+- **Chain** (Seq tab): plays the patterns that have notes, A to D, one bar each, as a song.
+- **Sessions**: save the kit, patterns, tempo, swing and knobs under a name, open them later, or share one as a `.royalakai.json` file (it carries your recorded samples) and open it on another device.
+
+MIDI files are format 0 at 480 ticks per beat, tempo included. Pads 1–8 are notes 36–43 (C1–G1) on channel 10, which land on pads 1–8 of an Ableton Drum Rack or Logic Drum Machine Designer. Knob turns are CC 70–77.
+
+Takes and sessions live in the browser's storage on the phone. Safari and MIDIWeb Browser each keep their own, so share anything you want to keep.
+
 ## Files
 
-`index.html`, `app.css`, and `js/`: `audio.js` (engine and effects), `kits.js` (all sounds, synthesised in the browser), `midi.js`, `seq.js`, `sampler.js`, `app.js` (interface). `sw.js` caches everything for offline use.
+`index.html`, `app.css`, and `js/`: `audio.js` (engine and effects), `kits.js` (all sounds, synthesised in the browser), `midi.js`, `seq.js`, `sampler.js`, `take.js` (takes, WAV/MP3/MIDI export, sharing), `app.js` (interface). `vendor/lame.min.js` is the LAME MP3 encoder ([lamejs](https://github.com/zhuker/lamejs), LGPL). `sw.js` caches everything for offline use.

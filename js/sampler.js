@@ -147,9 +147,9 @@ export function drawWave(canvas, buf, s, e, color) {
     const i0 = Math.floor(x * step), i1 = Math.floor((x + 1) * step);
     for (let i = i0; i < i1; i += 4) { const v = d[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
     const inside = x / w >= s && x / w <= e;
-    g.fillStyle = inside ? color : "rgba(255,255,255,.18)";
+    g.fillStyle = inside ? "#000" : "#c8c8c8";
     g.fillRect(x, h / 2 - (mx * h) / 2, 1, Math.max(1, ((mx - mn) * h) / 2));
   }
-  g.fillStyle = "rgba(0,0,0,.45)";
+  g.fillStyle = "rgba(255,255,255,.55)";
   g.fillRect(0, 0, s * w, h); g.fillRect(e * w, 0, w - e * w, h);
 }

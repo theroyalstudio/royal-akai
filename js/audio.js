@@ -220,6 +220,7 @@ export class Engine {
     s.start(t, offset);
     const end = t + Math.min(len, natural) + 0.02;
     s.stop(end);
+    this.onNote?.(i, vel, t);
     const voice = { pad: i, s, g, end };
     s.onended = () => { const k = this.voices.indexOf(voice); if (k >= 0) this.voices.splice(k, 1); g.disconnect(); };
     this.voices.push(voice);

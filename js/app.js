@@ -3,47 +3,60 @@ import { Engine, PARAMS, bpmOf } from "./audio.js";
 import { Midi } from "./midi.js";
 import { Seq } from "./seq.js";
 import { Recorder, saveSample, loadSamples, deleteSample, autoTrim, crop, drawWave, decode } from "./sampler.js";
+import { TakeRecorder, saveTake, listTakes, deleteTake, wavBlob, mp3Blob, takeMidi, patternMidi, shareFile, fileStamp } from "./take.js";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const press = (b, on) => b.setAttribute("aria-pressed", on ? "true" : "false");
 
 const STATE = "royalakai.state.v1";
+const SESSIONS = "royalakai.sessions.v1";
 const DEFAULT_KNOBS = ["cutoff", "res", "reverb", "delay", "pitch", "start", "decay", "volume"];
 
 const engine = new Engine();
 const seq = new Seq(engine, onStep);
+const takeRec = new TakeRecorder(engine);
 const state = {
   kit: 0,
   knobs: [...DEFAULT_KNOBS],
   knobMode: "all",
   sel: 0,
   padShadow: { pitch: 0.5, start: 0, decay: 1 },
-  global: null,
-  pad: null,
 };
 const kitCache = {};
 let userSamples = {};
 let ready = false;
 
+let toastT;
+function toast(msg) {
+  let t = $(".toast"); if (!t) { t = el("div", "toast"); document.body.appendChild(t); }
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2200);
+}
+
 // ---------- persistence ----------
+function snapshot() {
+  return { kit: state.kit, knobs: [...state.knobs], knobMode: state.knobMode, padShadow: { ...state.padShadow }, global: { ...engine.global }, pad: engine.pad.map((p) => ({ ...p })), seq: JSON.parse(JSON.stringify(seq.toJSON())) };
+}
+function applySnapshot(s) {
+  if (!s) return;
+  state.kit = Math.min(KITS.length - 1, s.kit ?? 0);
+  if (s.knobs?.length === 8) state.knobs = s.knobs.filter((k) => PARAMS[k]).length === 8 ? s.knobs : [...DEFAULT_KNOBS];
+  state.knobMode = s.knobMode || "all";
+  if (s.padShadow) state.padShadow = s.padShadow;
+  if (s.global) Object.assign(engine.global, s.global);
+  if (s.pad?.length === 8) engine.pad = s.pad;
+  seq.load(s.seq);
+}
 function load() {
-  try {
-    const s = JSON.parse(localStorage.getItem(STATE) || "null");
-    if (!s) return;
-    Object.assign(state, { kit: s.kit ?? 0, knobs: s.knobs?.length === 8 ? s.knobs : state.knobs, knobMode: s.knobMode || "all", padShadow: s.padShadow || state.padShadow });
-    if (s.global) Object.assign(engine.global, s.global);
-    if (s.pad?.length === 8) engine.pad = s.pad;
-    seq.load(s.seq);
-    if (state.kit >= KITS.length) state.kit = 0;
-  } catch (e) { console.warn(e); }
+  try { applySnapshot(JSON.parse(localStorage.getItem(STATE) || "null")); } catch (e) { console.warn(e); }
 }
 let saveT;
 function save() {
   clearTimeout(saveT);
-  saveT = setTimeout(() => {
-    localStorage.setItem(STATE, JSON.stringify({ kit: state.kit, knobs: state.knobs, knobMode: state.knobMode, padShadow: state.padShadow, global: engine.global, pad: engine.pad, seq: seq.toJSON() }));
-  }, 400);
+  saveT = setTimeout(() => { try { localStorage.setItem(STATE, JSON.stringify(snapshot())); } catch {} }, 400);
 }
 
 // ---------- params ----------
@@ -66,6 +79,12 @@ function setParam(key, v) {
   save();
 }
 
+function turnKnob(i, v) {
+  setParam(state.knobs[i], v);
+  if (engine.ctx) takeRec.cc(i, Math.min(1, Math.max(0, v)), engine.ctx.currentTime);
+  knobHit(i);
+}
+
 function setBpm(b) {
   seq.bpm = Math.min(180, Math.max(60, Math.round(b)));
   engine.setBpm(seq.bpm);
@@ -77,8 +96,7 @@ const padEls = [];
 function buildPads() {
   const wrap = $("#pads");
   // LPD8 layout: top row is pads 5–8, bottom row pads 1–4
-  const order = [4, 5, 6, 7, 0, 1, 2, 3];
-  for (const i of order) {
+  for (const i of [4, 5, 6, 7, 0, 1, 2, 3]) {
     const p = el("div", "pad");
     p.style.setProperty("--c", PAD_COLORS[i]);
     p.innerHTML = `<span class="pn">${i + 1}</span><span class="pl"></span><span class="glow"></span><span class="mk"></span>`;
@@ -102,26 +120,23 @@ function labelPads() {
   const kit = KITS[state.kit];
   for (let i = 0; i < 8; i++) {
     const u = userSamples[`${kit.id}:${i}`];
-    padEls[i].querySelector(".pl").textContent = u ? "★ " + (u.name || "Sample") : kit.pads[i].name;
+    padEls[i].querySelector(".pl").textContent = u ? (u.name || "Sample") : kit.pads[i].name;
   }
-  $$("#grid .grow").forEach((r, i) => (r.querySelector(".tl").title = kit.pads[i].name));
 }
 
 function hit(i, vel, src) {
   if (!ready) return;
   engine.resume();
   engine.play(i, vel);
-  const s = seq.record(i, vel);
-  if (s != null) uiDirty.grid = true;
+  if (seq.record(i, vel) != null) uiDirty.grid = true;
   flash(i, vel, src);
   if (state.sel !== i) { state.sel = i; uiDirty.sel = true; if (state.knobMode === "pad") uiDirty.knobs = true; }
 }
 
 function flash(i, vel, src) {
   const p = padEls[i];
-  const glow = p.querySelector(".glow");
-  glow.animate([{ opacity: 0.35 + 0.5 * vel }, { opacity: 0 }], { duration: 260, easing: "ease-out" });
-  p.animate([{ transform: "translateY(3px) scale(.96)" }, { transform: "none" }], { duration: 140, easing: "ease-out" });
+  p.querySelector(".glow").animate([{ opacity: 0.25 + 0.45 * vel }, { opacity: 0 }], { duration: 220, easing: "ease-out" });
+  p.animate([{ transform: "scale(.96)" }, { transform: "none" }], { duration: 130, easing: "ease-out" });
   if (src === "midi") p.querySelector(".mk").animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, easing: "ease-out" });
 }
 
@@ -132,20 +147,21 @@ function buildKnobs() {
   const opts = Object.entries(PARAMS).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join("");
   for (let i = 0; i < 8; i++) {
     const k = el("div", "knob");
-    k.style.setProperty("--kc", PAD_COLORS[i]);
     k.innerHTML = `
-      <span class="num">K${i + 1}</span>
+      <span class="num">${i + 1}</span>
       <div class="dialk">
-        <svg viewBox="0 0 100 100"><path d="${arc(0, 1)}" stroke="#3a332c" stroke-width="7" fill="none" stroke-linecap="round"/>
-        <path class="va" d="" stroke="${PAD_COLORS[i]}" stroke-width="7" fill="none" stroke-linecap="round"/></svg>
-        <div class="cap"><div class="tick"></div></div>
+        <svg viewBox="0 0 100 100">
+          <path d="${arc(0, 1)}" stroke="#e6e6e6" stroke-width="1" fill="none"/>
+          <path class="va" d="" stroke="${PAD_COLORS[i]}" stroke-width="7" fill="none"/>
+          <circle cx="50" cy="50" r="31" fill="none" stroke="#000" stroke-width="1"/>
+          <line class="tick" x1="50" y1="50" x2="50" y2="22" stroke="#000" stroke-width="1.5"/>
+        </svg>
       </div>
       <div class="val"></div>
-      <div class="lab"><span></span><select>${opts}</select></div>`;
+      <div class="lab"><span></span><select aria-label="Knob ${i + 1} controls">${opts}</select></div>`;
     const sel = k.querySelector("select");
     sel.value = state.knobs[i];
     sel.addEventListener("change", () => { state.knobs[i] = sel.value; uiDirty.knobs = true; save(); });
-    // drag up/down to turn
     const dial = k.querySelector(".dialk");
     let startY = 0, startV = 0, lastTap = 0;
     dial.addEventListener("pointerdown", (e) => {
@@ -153,13 +169,12 @@ function buildKnobs() {
       dial.setPointerCapture(e.pointerId);
       startY = e.clientY; startV = getParam(state.knobs[i]);
       const now = performance.now();
-      if (now - lastTap < 300) setParam(state.knobs[i], PARAMS[state.knobs[i]].def);
+      if (now - lastTap < 300) turnKnob(i, PARAMS[state.knobs[i]].def);
       lastTap = now;
     });
     dial.addEventListener("pointermove", (e) => {
       if (!dial.hasPointerCapture(e.pointerId)) return;
-      setParam(state.knobs[i], startV + (startY - e.clientY) / 180);
-      knobHit(i);
+      turnKnob(i, startV + (startY - e.clientY) / 180);
     });
     wrap.appendChild(k);
     knobEls.push(k);
@@ -167,7 +182,6 @@ function buildKnobs() {
 }
 
 function arc(a, b) {
-  // 270° sweep starting at the lower left
   const s = -225, sweep = 270;
   const p = (t) => { const ang = ((s + sweep * t) * Math.PI) / 180; return [50 + 44 * Math.cos(ang), 50 + 44 * Math.sin(ang)]; };
   const [x0, y0] = p(a), [x1, y1] = p(Math.max(a + 0.0001, b));
@@ -179,7 +193,7 @@ function renderKnobs() {
   for (let i = 0; i < 8; i++) {
     const k = knobEls[i], key = state.knobs[i], v = getParam(key);
     k.querySelector(".va").setAttribute("d", v > 0.004 ? arc(0, v) : "");
-    k.querySelector(".tick").style.transform = `rotate(${-135 + 270 * v}deg)`;
+    k.querySelector(".tick").setAttribute("transform", `rotate(${-135 + 270 * v} 50 50)`);
     k.querySelector(".val").textContent = PARAMS[key].fmt(v);
     k.querySelector(".lab span").textContent = PARAMS[key].label;
     k.querySelector("select").value = key;
@@ -203,11 +217,13 @@ function renderTransport() {
   $("#bpmVal").textContent = seq.bpm;
   $("#swingVal").textContent = Math.round(50 + seq.swing * 25) + "%";
   $("#play").classList.toggle("on", seq.playing);
-  $("#play").textContent = seq.playing ? "■" : "▶";
+  $("#play b").textContent = seq.playing ? "Stop" : "Play";
   $("#rec").classList.toggle("on", seq.rec);
+  $("#take").classList.toggle("on", takeRec.active);
+  $("#status").textContent = `Pattern ${"ABCD"[seq.cur]}${seq.chain ? " · Chain" : ""}`;
 }
 
-$("#play").addEventListener("click", () => { engine.resume(); seq.playing ? seq.stop() : seq.start(); uiDirty.transport = true; });
+$("#play").addEventListener("click", () => { engine.resume(); seq.playing ? seq.stop() : seq.start(); uiDirty.transport = true; uiDirty.grid = true; });
 $("#rec").addEventListener("click", () => {
   engine.resume(); seq.rec = !seq.rec;
   if (seq.rec && !seq.playing) seq.start();
@@ -215,14 +231,9 @@ $("#rec").addEventListener("click", () => {
 });
 
 function dragDial(node, get, set, perPx) {
-  let y0 = 0, v0 = 0, moved = false;
-  node.addEventListener("pointerdown", (e) => { e.preventDefault(); node.setPointerCapture(e.pointerId); y0 = e.clientY; v0 = get(); moved = false; });
-  node.addEventListener("pointermove", (e) => {
-    if (!node.hasPointerCapture(e.pointerId)) return;
-    const d = (y0 - e.clientY) * perPx; if (Math.abs(y0 - e.clientY) > 3) moved = true;
-    set(v0 + d);
-  });
-  return () => moved;
+  let y0 = 0, v0 = 0;
+  node.addEventListener("pointerdown", (e) => { e.preventDefault(); node.setPointerCapture(e.pointerId); y0 = e.clientY; v0 = get(); });
+  node.addEventListener("pointermove", (e) => { if (node.hasPointerCapture(e.pointerId)) set(v0 + (y0 - e.clientY) * perPx); });
 }
 dragDial($("#bpmDial"), () => seq.bpm, (v) => setBpm(v), 0.25);
 dragDial($("#swingDial"), () => seq.swing, (v) => { seq.swing = Math.min(1, Math.max(0, v)); uiDirty.transport = true; uiDirty.knobs = true; save(); }, 0.006);
@@ -237,15 +248,198 @@ $("#tap").addEventListener("pointerdown", () => {
   }
 });
 
+// ---------- takes: audio + MIDI of everything you play ----------
+engine.onNote = (i, vel, t) => takeRec.note(i, vel, t);
+takeRec.onLimit = () => stopTake();
+
+$("#take").addEventListener("click", async () => {
+  engine.resume();
+  if (takeRec.active) return stopTake();
+  try { await takeRec.start(); toast("Recording take"); }
+  catch (e) { console.warn(e); toast("Can't record here"); }
+  uiDirty.transport = true;
+});
+
+async function stopTake(name) {
+  if (!takeRec.active) return;
+  const n = (await listTakes().catch(() => [])).length + 1;
+  const take = takeRec.stop({ name: name || `Take ${n}`, bpm: seq.bpm, kit: KITS[state.kit].name });
+  uiDirty.transport = true;
+  if (take.dur < 0.2) { toast("Take too short"); return; }
+  try { await saveTake(take); toast(`${take.name} saved`); }
+  catch (e) { console.warn(e); takesMem.unshift(take); toast(`${take.name} kept until you close the app`); }
+  renderTakes();
+}
+
+let bounceBars = 4;
+$("#bounceMore").addEventListener("click", () => { bounceBars = bounceBars >= 16 ? 1 : bounceBars * 2; $("#bounceBars").textContent = bounceBars; });
+$("#bounce").addEventListener("click", async () => {
+  if (takeRec.active) return toast("A take is already recording");
+  engine.resume();
+  if (seq.playing) seq.stop();
+  const pats = seq.chain ? seq.chainList().map((i) => "ABCD"[i]).join("") : "ABCD"[seq.cur];
+  try { await takeRec.start(); } catch (e) { return toast("Can't record here"); }
+  toast(`Bouncing ${bounceBars} bars`);
+  seq.onBar = (bars) => {
+    if (bars < bounceBars) return;
+    seq.onBar = null; seq.stop(); uiDirty.transport = true;
+    // let reverb and echoes ring out
+    setTimeout(() => stopTake(`Bounce ${pats} ${bounceBars} bars`), 2500);
+  };
+  seq.start();
+  uiDirty.transport = true;
+});
+
+$("#patMidi").addEventListener("click", () => {
+  const which = seq.chain ? seq.chainList() : [seq.cur];
+  const label = which.map((i) => "ABCD"[i]).join("");
+  shareFile(patternMidi(seq, which, `Royal Akai ${label}`), `Royal Akai pattern ${label} ${seq.bpm}bpm.mid`).then(reportShare);
+});
+
+function reportShare(r) { if (r === "downloaded") toast("Saved to downloads"); }
+
+let takesMem = [];
+const mp3Cache = {};
+let playing = null;
+async function renderTakes() {
+  const list = $("#takes");
+  let takes = [];
+  try { takes = await listTakes(); } catch (e) { console.warn(e); }
+  takes = [...takesMem, ...takes];
+  list.innerHTML = "";
+  if (!takes.length) { list.appendChild(el("li", "empty", "No takes yet.")); return; }
+  takes.forEach((t, k) => {
+    const li = el("li");
+    const d = new Date(t.created);
+    const mins = Math.floor(t.dur / 60), secs = String(Math.round(t.dur % 60)).padStart(2, "0");
+    const notes = t.events.filter((e) => e.k === "n").length;
+    li.innerHTML = `<span class="no">${takes.length - k}</span>
+      <div><p class="name">${esc(t.name)}</p><p class="meta">${mins}:${secs} · ${t.bpm} BPM · ${esc(t.kit || "")} · ${notes} hits<br>${fileStamp(d)}</p></div>
+      <div class="acts"></div>`;
+    const acts = li.querySelector(".acts");
+    const btn = (label, fn) => { const b = el("button", null, label); b.type = "button"; b.addEventListener("click", () => fn(b)); acts.appendChild(b); return b; };
+    const base = `Royal Akai ${t.name} ${fileStamp(d)}`;
+    btn(playing?.id === t.id ? "Stop" : "Play", (b) => playTake(t, b));
+    btn("WAV", () => shareFile(wavBlob(t), base + ".wav").then(reportShare));
+    btn(mp3Cache[t.id] ? "Share MP3" : "MP3", async (b) => {
+      if (mp3Cache[t.id]) return shareFile(mp3Cache[t.id], base + ".mp3").then(reportShare);
+      b.textContent = "MP3 0%";
+      try { mp3Cache[t.id] = await mp3Blob(t, (p) => (b.textContent = `MP3 ${Math.round(p * 100)}%`)); b.textContent = "Share MP3"; b.classList.add("on"); }
+      catch (e) { console.warn(e); b.textContent = "MP3"; toast("MP3 failed"); }
+    });
+    btn("MIDI", () => shareFile(takeMidi(t), base + ".mid").then(reportShare));
+    btn("Delete", async (b) => {
+      if (b.textContent !== "Sure?") { b.textContent = "Sure?"; setTimeout(() => (b.textContent = "Delete"), 2500); return; }
+      takesMem = takesMem.filter((x) => x !== t);
+      await deleteTake(t.id).catch(() => {}); delete mp3Cache[t.id]; renderTakes();
+    });
+    list.appendChild(li);
+  });
+}
+
+function playTake(t, b) {
+  const c = engine.ctx;
+  if (playing) { const was = playing.id; try { playing.src.stop(); } catch {} playing = null; renderTakes(); if (was === t.id) return; }
+  const n = t.pcm.length / 2, buf = c.createBuffer(2, n, t.sr);
+  const L = buf.getChannelData(0), R = buf.getChannelData(1);
+  for (let i = 0; i < n; i++) { L[i] = t.pcm[2 * i] / 32768; R[i] = t.pcm[2 * i + 1] / 32768; }
+  const src = c.createBufferSource(); src.buffer = buf; src.connect(c.destination); src.start();
+  playing = { id: t.id, src };
+  src.onended = () => { if (playing?.src === src) { playing = null; renderTakes(); } };
+  b.textContent = "Stop";
+}
+
+// ---------- sessions ----------
+function sessions() { try { return JSON.parse(localStorage.getItem(SESSIONS) || "[]"); } catch { return []; } }
+function storeSessions(l) { localStorage.setItem(SESSIONS, JSON.stringify(l)); }
+
+$("#sessSave").addEventListener("click", () => {
+  const name = $("#sessName").value.trim() || `Session ${fileStamp()}`;
+  const l = sessions().filter((s) => s.name !== name);
+  l.unshift({ name, created: Date.now(), data: snapshot() });
+  try { storeSessions(l); toast(`${name} saved`); $("#sessName").value = ""; } catch { toast("Phone storage is full"); }
+  renderSessions();
+});
+
+async function loadSession(s) {
+  if (seq.playing) seq.stop();
+  applySnapshot(JSON.parse(JSON.stringify(s.data)));
+  if (s.samples) {
+    for (const [key, v] of Object.entries(s.samples)) {
+      const pcm = new Int16Array(Uint8Array.from(atob(v.b64), (ch) => ch.charCodeAt(0)).buffer);
+      const b = engine.ctx.createBuffer(1, pcm.length, v.sr);
+      const d = b.getChannelData(0); for (let i = 0; i < pcm.length; i++) d[i] = pcm[i] / 32768;
+      userSamples[key] = { buf: b, name: v.name };
+      await saveSample(key, b, v.name).catch(() => {});
+    }
+  }
+  for (const k in engine.global) engine.set(k, engine.global[k]);
+  engine.setBpm(seq.bpm);
+  $$("#knobs select").forEach((s, i) => (s.value = state.knobs[i]));
+  await selectKit(state.kit);
+  Object.keys(uiDirty).forEach((k) => (uiDirty[k] = true));
+  save();
+  toast(`${s.name} loaded`);
+}
+
+function sessionFile(s) {
+  // include the samples recorded into this session's kits, so the file is complete on another device
+  const samples = {};
+  for (const [key, u] of Object.entries(userSamples)) {
+    const d = u.buf.getChannelData(0), pcm = new Int16Array(d.length);
+    for (let i = 0; i < d.length; i++) pcm[i] = Math.max(-1, Math.min(1, d[i])) * 32767;
+    let bin = ""; const bytes = new Uint8Array(pcm.buffer);
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    samples[key] = { name: u.name, sr: u.buf.sampleRate, b64: btoa(bin) };
+  }
+  return new Blob([JSON.stringify({ app: "royal-akai", version: 1, name: s.name, created: s.created, data: s.data, samples })], { type: "application/json" });
+}
+
+function renderSessions() {
+  const list = $("#sessions"), l = sessions();
+  list.innerHTML = "";
+  if (!l.length) { list.appendChild(el("li", "empty", "No saved sessions. The current one is always kept as you play.")); return; }
+  l.forEach((s, k) => {
+    const li = el("li");
+    const kit = KITS[s.data.kit ?? 0]?.name || "";
+    li.innerHTML = `<span class="no">${k + 1}</span><div><p class="name">${esc(s.name)}</p><p class="meta">${esc(kit)} · ${s.data.seq?.bpm || 90} BPM · ${fileStamp(new Date(s.created))}</p></div><div class="acts"></div>`;
+    const acts = li.querySelector(".acts");
+    const btn = (label, fn) => { const b = el("button", null, label); b.type = "button"; b.addEventListener("click", () => fn(b)); acts.appendChild(b); };
+    btn("Open", () => loadSession(s));
+    btn("Share", () => shareFile(sessionFile(s), `${s.name}.royalakai.json`).then(reportShare));
+    btn("Delete", (b) => {
+      if (b.textContent !== "Sure?") { b.textContent = "Sure?"; setTimeout(() => (b.textContent = "Delete"), 2500); return; }
+      storeSessions(sessions().filter((x) => !(x.name === s.name && x.created === s.created))); renderSessions();
+    });
+    list.appendChild(li);
+  });
+}
+
+$("#sessFile").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const o = JSON.parse(await f.text());
+    if (o.app !== "royal-akai" || !o.data) throw new Error("not a session");
+    const s = { name: o.name || f.name.replace(/\..*$/, ""), created: o.created || Date.now(), data: o.data, samples: o.samples };
+    const l = sessions().filter((x) => x.name !== s.name); l.unshift({ name: s.name, created: s.created, data: s.data }); storeSessions(l);
+    await loadSession(s); renderSessions();
+  } catch (err) { console.warn(err); toast("Not a Royal Akai session"); }
+});
+
 // ---------- sequencer grid ----------
 const cells = [];
 function buildGrid() {
   const g = $("#grid");
   for (let t = 0; t < 8; t++) {
     const r = el("div", "grow");
-    const tl = el("button", "tl", t + 1); tl.style.background = PAD_COLORS[t];
-    tl.addEventListener("click", () => { state.sel = t; uiDirty.sel = true; });
-    tl.addEventListener("dblclick", () => { seq.muted[t] = !seq.muted[t]; uiDirty.grid = true; });
+    r.style.setProperty("--c", PAD_COLORS[t]);
+    const tl = el("button", "tl", t + 1); tl.type = "button";
+    let lastTap = 0;
+    tl.addEventListener("click", () => {
+      const now = performance.now();
+      if (now - lastTap < 320) { seq.muted[t] = !seq.muted[t]; uiDirty.grid = true; }
+      lastTap = now; state.sel = t; uiDirty.sel = true;
+    });
     r.appendChild(tl);
     cells[t] = [];
     for (let s = 0; s < 16; s++) {
@@ -258,6 +452,7 @@ function buildGrid() {
   }
 }
 
+let shownPat = -1;
 function renderGrid() {
   const p = seq.pat;
   $$("#grid .grow").forEach((r, t) => { r.classList.toggle("sel", t === state.sel); r.classList.toggle("mute", seq.muted[t]); });
@@ -266,8 +461,10 @@ function renderGrid() {
     c.classList.toggle("on", v > 0);
     if (v > 0) c.style.setProperty("--o", (0.45 + 0.55 * v).toFixed(2));
   }
-  $$("#patterns button").forEach((b) => b.classList.toggle("on", +b.dataset.p === seq.cur));
-  $("#quant").classList.toggle("on", seq.quant);
+  $$("#patterns button").forEach((b) => press(b, +b.dataset.p === seq.cur));
+  press($("#quant"), seq.quant); press($("#chain"), seq.chain);
+  shownPat = seq.cur;
+  uiDirty.transport = true;
 }
 
 let phStep = -1;
@@ -275,21 +472,32 @@ function onStep(step) {
   if (phStep >= 0) for (let t = 0; t < 8; t++) cells[t][phStep].classList.remove("ph");
   phStep = step;
   if (step >= 0) for (let t = 0; t < 8; t++) cells[t][step].classList.add("ph");
+  if (step === 0 && seq.cur !== shownPat) uiDirty.grid = true;
 }
 
 $("#patterns").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; seq.cur = +b.dataset.p; uiDirty.grid = true; save(); });
 $("#quant").addEventListener("click", () => { seq.quant = !seq.quant; uiDirty.grid = true; save(); });
+$("#chain").addEventListener("click", () => { seq.chain = !seq.chain; uiDirty.grid = true; save(); });
+$("#copyPat").addEventListener("click", () => {
+  const to = (seq.cur + 1) % 4;
+  seq.patterns[to] = JSON.parse(JSON.stringify(seq.pat));
+  seq.cur = to; uiDirty.grid = true; save(); toast(`Copied to ${"ABCD"[to]}`);
+});
 $("#clrRow").addEventListener("click", () => { seq.clear(state.sel); uiDirty.grid = true; save(); });
-$("#clrAll").addEventListener("click", () => { seq.clear(); uiDirty.grid = true; save(); });
+$("#clrAll").addEventListener("click", (e) => {
+  const b = e.currentTarget;
+  if (b.textContent !== "Sure?") { b.textContent = "Sure?"; setTimeout(() => (b.textContent = "Clear all"), 2500); return; }
+  seq.clear(); b.textContent = "Clear all"; uiDirty.grid = true; save();
+});
 
 // ---------- kits ----------
 function buildKitList() {
   const list = $("#kitList");
   KITS.forEach((k, i) => {
-    const b = el("button", "kitbtn");
-    b.innerHTML = `<b>${k.name}</b><small>${k.pads.map((p) => p.name).join(" · ")}</small><span class="sw">${PAD_COLORS.map((c) => `<i style="background:${c}"></i>`).join("")}</span>`;
-    b.addEventListener("click", () => selectKit(i));
-    list.appendChild(b);
+    const li = el("li");
+    li.innerHTML = `<span class="no">${i + 1}</span><div><p class="name">${k.name}</p><p class="meta">${k.pads.map((p) => p.name).join(", ")}</p><span class="sw">${PAD_COLORS.map((c) => `<i style="background:${c}"></i>`).join("")}</span></div><div class="acts"><button type="button">Use</button></div>`;
+    li.addEventListener("click", () => selectKit(i));
+    list.appendChild(li);
   });
 }
 
@@ -303,12 +511,11 @@ async function selectKit(i) {
   i = ((i % KITS.length) + KITS.length) % KITS.length;
   state.kit = i; save();
   const req = ++kitReq;
-  $("#kitName").textContent = KITS[i].name.toUpperCase();
-  $$(".kitbtn").forEach((b, k) => b.classList.toggle("on", k === i));
+  $("#kitName").textContent = KITS[i].name;
+  $$("#kitList li").forEach((b, k) => b.classList.toggle("sel", k === i));
   const bufs = await getKit(i);
   if (req !== kitReq) return;
   applyKit(bufs);
-  // warm the neighbours so switching feels instant
   setTimeout(() => { getKit(i + 1 < KITS.length ? i + 1 : 0); getKit(i ? i - 1 : KITS.length - 1); }, 300);
 }
 
@@ -328,12 +535,13 @@ $("#kitName").addEventListener("click", () => showTab("kits"));
 
 // ---------- tabs ----------
 function showTab(name) {
-  $$(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
+  $$(".tabs .tab").forEach((b) => press(b, b.dataset.tab === name));
   $$(".panel").forEach((p) => p.classList.toggle("on", p.id === "tab-" + name));
   if (name === "sample") requestAnimationFrame(renderWave);
   if (name === "midi") uiDirty.midi = true;
+  if (name === "save") { renderTakes(); renderSessions(); }
 }
-$(".tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) showTab(b.dataset.tab); });
+$(".tabs").addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (b) showTab(b.dataset.tab); });
 
 // ---------- sampler ----------
 const smp = { buf: null, s: 0, e: 1, rec: null, name: "Sample" };
@@ -347,7 +555,7 @@ function renderWave() {
 function buildAssign() {
   const a = $("#assign");
   for (let i = 0; i < 8; i++) {
-    const b = el("button", null, i + 1); b.style.background = PAD_COLORS[i];
+    const b = el("button", null, i + 1); b.type = "button"; b.style.background = PAD_COLORS[i];
     b.addEventListener("click", () => assignSample(i));
     a.appendChild(b);
   }
@@ -356,51 +564,45 @@ function buildAssign() {
 function setSample(buf, name) {
   smp.buf = buf; smp.name = name;
   [smp.s, smp.e] = autoTrim(buf);
-  $("#recInfo").textContent = `${buf.duration.toFixed(2)}s · TRIMMED`;
+  $("#recInfo").textContent = `${buf.duration.toFixed(2)} s, trimmed`;
   renderWave();
 }
 
 async function assignSample(i) {
-  if (!smp.buf) { $("#recInfo").textContent = "NOTHING TO ASSIGN"; return; }
+  if (!smp.buf) { $("#recInfo").textContent = "Nothing to assign"; return; }
   const out = crop(engine.ctx, smp.buf, smp.s, smp.e);
-  const kit = KITS[state.kit];
-  const key = `${kit.id}:${i}`;
-  const name = smp.name + " " + (i + 1);
+  const kit = KITS[state.kit], key = `${kit.id}:${i}`, name = smp.name + " " + (i + 1);
   userSamples[key] = { buf: out, name };
   engine.buffers[i] = out; engine.chokes[i] = null;
-  // a fresh sample plays from its start, natural length, original pitch
   engine.pad[i] = { pitch: 0.5, start: 0, decay: 1 };
   labelPads();
   hit(i, 0.9, "touch");
-  $("#recInfo").textContent = `ON PAD ${i + 1}`;
-  try { await saveSample(key, out, name); } catch (e) { console.warn(e); $("#recInfo").textContent = `PAD ${i + 1} (NOT SAVED)`; }
+  $("#recInfo").textContent = `On pad ${i + 1}`;
+  try { await saveSample(key, out, name); } catch (e) { console.warn(e); $("#recInfo").textContent = `Pad ${i + 1}, not saved`; }
 }
 
 $("#recBtn").addEventListener("click", async () => {
   const b = $("#recBtn");
   if (smp.rec) {
     clearTimeout(smp.recT);
-    try { const buf = await smp.rec.stop(); setSample(buf, "Rec"); }
-    catch (e) { $("#recInfo").textContent = "REC FAILED"; console.warn(e); }
-    smp.rec = null; b.classList.remove("live"); b.textContent = "● REC";
+    try { setSample(await smp.rec.stop(), "Rec"); }
+    catch (e) { $("#recInfo").textContent = "Recording failed"; console.warn(e); }
+    smp.rec = null; b.classList.remove("live"); b.textContent = "Record";
     return;
   }
   try {
     engine.resume();
     smp.rec = new Recorder(engine.ctx);
     await smp.rec.start();
-    b.classList.add("live"); b.textContent = "■ STOP";
+    b.classList.add("live"); b.textContent = "Stop";
     smp.recT = setTimeout(() => smp.rec && b.click(), 10000);
-  } catch (e) {
-    console.warn(e); smp.rec = null;
-    $("#recInfo").textContent = "NO MIC ACCESS";
-  }
+  } catch (e) { console.warn(e); smp.rec = null; $("#recInfo").textContent = "No microphone access"; }
 });
 
 $("#fileIn").addEventListener("change", async (e) => {
   const f = e.target.files[0]; if (!f) return;
-  try { const buf = await decode(engine.ctx, await f.arrayBuffer()); setSample(buf, f.name.replace(/\.[^.]+$/, "").slice(0, 10)); }
-  catch (err) { $("#recInfo").textContent = "CAN'T READ FILE"; }
+  try { setSample(await decode(engine.ctx, await f.arrayBuffer()), f.name.replace(/\.[^.]+$/, "").slice(0, 10)); }
+  catch { $("#recInfo").textContent = "Can't read that file"; }
   e.target.value = "";
 });
 
@@ -412,10 +614,10 @@ $("#prevBtn").addEventListener("click", () => {
 $("#trimBtn").addEventListener("click", () => { if (smp.buf) { [smp.s, smp.e] = autoTrim(smp.buf); renderWave(); } });
 $("#resetPad").addEventListener("click", async () => {
   const kit = KITS[state.kit], key = `${kit.id}:${state.sel}`;
-  if (!userSamples[key]) { $("#recInfo").textContent = `PAD ${state.sel + 1} IS STOCK`; return; }
+  if (!userSamples[key]) { $("#recInfo").textContent = `Pad ${state.sel + 1} is the kit's own`; return; }
   delete userSamples[key]; await deleteSample(key);
   applyKit(await getKit(state.kit));
-  $("#recInfo").textContent = `PAD ${state.sel + 1} RESET`;
+  $("#recInfo").textContent = `Pad ${state.sel + 1} reset`;
 });
 
 for (const [id, which] of [["#hStart", "s"], ["#hEnd", "e"]]) {
@@ -424,7 +626,7 @@ for (const [id, which] of [["#hStart", "s"], ["#hEnd", "e"]]) {
   h.addEventListener("pointermove", (e) => {
     if (!h.hasPointerCapture(e.pointerId)) return;
     const r = $(".wavewrap").getBoundingClientRect();
-    let v = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    const v = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
     if (which === "s") smp.s = Math.min(v, smp.e - 0.01); else smp.e = Math.max(v, smp.s + 0.01);
     renderWave();
   });
@@ -434,23 +636,22 @@ for (const [id, which] of [["#hStart", "s"], ["#hEnd", "e"]]) {
 const midiLog = [];
 const midi = new Midi({
   pad: (i, vel) => hit(i, vel, "midi"),
-  knob: (i, v) => { setParam(state.knobs[i], v); knobHit(i); },
+  knob: (i, v) => turnKnob(i, v),
   program: (n) => selectKit(n % KITS.length),
   activity: (m) => {
     let line;
-    if (m.type === "note") line = `PAD ${m.pad + 1} · NOTE ${m.num} · VEL ${m.val}`;
-    else if (m.type === "cc" && m.pad != null) line = `PAD ${m.pad + 1} · CC ${m.num} · ${m.val}`;
-    else if (m.type === "cc") line = `KNOB ${m.knob + 1} (${PARAMS[state.knobs[m.knob]]?.label || "?"}) · CC ${m.num} · ${m.val}`;
-    else if (m.type === "pc") line = `PROGRAM ${m.num} → KIT ${KITS[m.num % KITS.length].name}`;
-    else line = `MSG ${m.raw.map((x) => x.toString(16).padStart(2, "0")).join(" ")}`;
-    midiLog.unshift(line + `  ch${m.ch}`); midiLog.length = Math.min(midiLog.length, 8);
+    if (m.type === "note") line = `Pad ${m.pad + 1} · note ${m.num} · velocity ${m.val}`;
+    else if (m.type === "cc" && m.pad != null) line = `Pad ${m.pad + 1} · CC ${m.num} · ${m.val}`;
+    else if (m.type === "cc") line = `Knob ${m.knob + 1} (${PARAMS[state.knobs[m.knob]]?.label || "?"}) · CC ${m.num} · ${m.val}`;
+    else if (m.type === "pc") line = `Program ${m.num} → ${KITS[m.num % KITS.length].name}`;
+    else line = `Message ${m.raw.map((x) => x.toString(16).padStart(2, "0")).join(" ")}`;
+    midiLog.unshift(line + ` · ch ${m.ch}`); midiLog.length = Math.min(midiLog.length, 8);
     uiDirty.midi = true; uiDirty.led = true;
   },
   devices: () => { uiDirty.midi = true; uiDirty.led = true; },
   learn: (L) => {
-    const box = $("#learnBox");
-    box.hidden = !L;
-    if (L) $("#learnText").textContent = L.kind === "pads" ? `Hit physical PAD ${L.index + 1}` : `Turn physical KNOB ${L.index + 1}`;
+    $("#learnBox").hidden = !L;
+    if (L) $("#learnText").textContent = L.kind === "pads" ? `Hit pad ${L.index + 1} on the LPD8` : `Turn knob ${L.index + 1} on the LPD8`;
     uiDirty.midi = true;
   },
 });
@@ -464,32 +665,31 @@ $("#led").addEventListener("click", () => showTab("midi"));
 const HELP_URL = "https://apps.apple.com/app/midiweb-browser/id6757226617";
 function renderMidi() {
   const h = midi.health();
-  const st = $("#midiStatus");
   const names = midi.inputs().map((i) => i.name);
-  const lpd = names.find((n) => /lpd/i.test(n || ""));
+  const dev = esc(names.find((n) => /lpd/i.test(n || "")) || names[0] || "Device");
   const msgs = {
-    unsupported: `<b>No MIDI in this browser.</b> Safari on iPhone can't read USB MIDI. The touch pads work here.<ul><li>For the LPD8, open this page in <a href="${HELP_URL}" target="_blank">MIDIWeb Browser</a> (free) and use its "Open Site as App".</li><li>On a computer, use Chrome or Edge.</li></ul>`,
-    denied: `<b>MIDI access was refused.</b> Allow MIDI for this site in the browser's settings, then reload.`,
-    idle: `<b>Starting MIDI…</b>`,
-    none: `<b>No MIDI device found.</b><ul><li>Plug the LPD8 into the iPhone's USB-C port (USB-C to USB-B/Mini cable or adapter).</li><li>The LPD8's pads should light up when it has power.</li><li>Unplug and plug it back in. This screen updates on its own.</li></ul>`,
-    off: `<b>A device is there but disconnected.</b> Tap it below to connect.`,
-    waiting: `<b>${lpd || names[0] || "Device"} connected.</b> Hit a pad or turn a knob.`,
-    silent: `<b>Connected, but nothing is coming in.</b><ul><li>Press the LPD8's <b>PAD</b> button (not PROG CHNG or CC) so pads send notes.</li><li>Press <b>PROG SELECT</b> then pad 1 to load program 1.</li><li>Try another cable or adapter; some charge-only cables carry no data.</li><li>Unplug, wait 3 seconds, plug back in.</li></ul>`,
-    ok: `<b>${lpd || names[0] || "Device"}</b> connected and talking.`,
-    active: `<b>${lpd || names[0] || "Device"}</b> connected · receiving`,
+    unsupported: `No MIDI in this browser. Safari on iPhone can't receive MIDI from a website, so the LPD8 can't reach this page here. The screen pads work.<ul><li>For the LPD8, open this page in <a href="${HELP_URL}" target="_blank" rel="noopener">MIDIWeb Browser</a> (free) and use its "Open Site as App".</li><li>On a Mac, use Chrome or Edge.</li></ul>`,
+    denied: `MIDI access was refused. Allow MIDI for this site in the browser's settings, then reload.`,
+    idle: `Starting MIDI…`,
+    none: `No MIDI device found.<ul><li>Plug the LPD8 into the iPhone's USB-C port.</li><li>Its pads light up when it has power.</li><li>Unplug it and plug it back in. This screen updates by itself.</li></ul>`,
+    off: `A device is there but disconnected. Tap Connect below.`,
+    waiting: `${dev} connected. Hit a pad or turn a knob.`,
+    silent: `Connected, but nothing is coming in.<ul><li>Press the LPD8's PAD button (not PROG CHNG or CC) so the pads send notes.</li><li>Press PROG SELECT, then pad 1, to load program 1.</li><li>Try another cable; some charging cables carry no data.</li><li>Unplug, wait three seconds, plug back in.</li></ul>`,
+    ok: `${dev} connected.`,
+    active: `${dev} connected, receiving.`,
   };
-  st.innerHTML = msgs[h] || "";
+  $("#midiStatus").innerHTML = msgs[h] || "";
   const dv = $("#devices"); dv.innerHTML = "";
-  for (const inp of midi.inputs()) {
+  midi.inputs().forEach((inp, k) => {
     const on = midi.isOn(inp);
-    const d = el("div", "dev" + (on ? " on" : ""), `<i class="dot"></i><span>${(inp.name || "MIDI input").replace(/</g, "")}</span>`);
-    const b = el("button", "chip" + (on ? "" : " on"), on ? "DISCONNECT" : "CONNECT");
+    const li = el("li", on ? "sel" : "", `<span class="no">${k + 1}</span><div><p class="name">${esc(inp.name || "MIDI input")}</p><p class="meta">${on ? "Connected" : "Disconnected"}</p></div><div class="acts"></div>`);
+    const b = el("button", null, on ? "Disconnect" : "Connect"); b.type = "button";
     b.addEventListener("click", () => midi.toggle(inp));
-    d.appendChild(b); dv.appendChild(d);
-  }
+    li.querySelector(".acts").appendChild(b); dv.appendChild(li);
+  });
   const m = midi.describe();
   $("#mapView").innerHTML = `<b>PAD</b>${m.pads.map((x) => `<span>${x}</span>`).join("")}<b>KNOB</b>${m.knobs.map((x) => `<span>${x}</span>`).join("")}`;
-  $("#monitor").innerHTML = midiLog.map((l) => `<div>${l}</div>`).join("") || `<div style="color:var(--dim)">MIDI activity shows here</div>`;
+  $("#monitor").innerHTML = midiLog.map((l) => `<div>${esc(l)}</div>`).join("") || `<div>MIDI activity shows here.</div>`;
 }
 
 // ---------- render loop ----------
@@ -498,34 +698,34 @@ let lastHealth = "";
 function frame() {
   seq.poll();
   if (uiDirty.knobs) { renderKnobs(); uiDirty.knobs = false; }
-  if (uiDirty.transport) { renderTransport(); uiDirty.transport = false; }
   if (uiDirty.sel) {
     padEls.forEach((p, i) => p.classList.toggle("sel", i === state.sel));
     $("#selPadNum").textContent = state.sel + 1;
-    $$("#knobMode button").forEach((b) => b.classList.toggle("on", b.dataset.mode === state.knobMode));
+    $$("#knobMode button").forEach((b) => press(b, b.dataset.mode === state.knobMode));
     uiDirty.grid = true; uiDirty.sel = false;
     if ($("#tab-sample").classList.contains("on")) renderWave();
   }
   if (uiDirty.grid) { renderGrid(); uiDirty.grid = false; }
+  if (uiDirty.transport) { renderTransport(); uiDirty.transport = false; }
   const h = midi.health();
   if (h !== lastHealth) { uiDirty.led = true; uiDirty.midi = true; lastHealth = h; }
   if (uiDirty.led) { $("#led").dataset.h = h; uiDirty.led = false; }
   if (uiDirty.midi && $("#tab-midi").classList.contains("on")) { renderMidi(); uiDirty.midi = false; }
-  if (smp.rec) $("#recInfo").textContent = `REC ${((performance.now() - smp.rec.startedAt) / 1000).toFixed(1)}s ${"▮".repeat(Math.round(smp.rec.level() * 10))}`;
+  if (smp.rec) $("#recInfo").textContent = `Recording ${((performance.now() - smp.rec.startedAt) / 1000).toFixed(1)} s ${"|".repeat(Math.round(smp.rec.level() * 12))}`;
+  const ts = takeRec.seconds;
+  $("#takeTime").textContent = takeRec.active ? `${Math.floor(ts / 60)}:${String(Math.floor(ts % 60)).padStart(2, "0")}` : "Record";
   requestAnimationFrame(frame);
 }
-// flash the LED back after activity
 setInterval(() => { if (midi.health() !== $("#led").dataset.h) uiDirty.led = true; }, 300);
 
-// computer keyboard, handy for testing on a laptop
+// computer keyboard, handy on a Mac
 const KEYS = { z: 0, x: 1, c: 2, v: 3, a: 4, s: 5, d: 6, f: 7 };
 window.addEventListener("keydown", (e) => {
-  if (e.repeat || e.target.tagName === "SELECT") return;
+  if (e.repeat || /SELECT|INPUT/.test(e.target.tagName)) return;
   if (e.key in KEYS) hit(KEYS[e.key], 0.85, "touch");
   if (e.key === " ") { e.preventDefault(); $("#play").click(); }
 });
 
-// iOS: audio can be suspended by calls, Siri, or going to the background
 document.addEventListener("pointerdown", () => engine.resume(), { capture: true });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) engine.resume(); else save(); });
 
@@ -533,16 +733,15 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) engi
 async function boot() {
   load();
   buildPads(); buildKnobs(); buildGrid(); buildKitList(); buildAssign();
-  $("#kitName").textContent = KITS[state.kit].name.toUpperCase();
+  $("#kitName").textContent = KITS[state.kit].name;
   labelPads();
   requestAnimationFrame(frame);
-  if (!midi.supported) $("#splashNote").textContent = "This browser has no MIDI: the touch pads work, and the MIDI tab explains how to connect the LPD8.";
+  if (!midi.supported) $("#splashNote").textContent = "This browser has no MIDI. The screen pads work; the Midi tab explains how to connect the LPD8.";
   $("#startBtn").addEventListener("click", start, { once: true });
 }
 
 async function start() {
-  const btn = $("#startBtn");
-  btn.textContent = "LOADING SOUNDS…";
+  $("#startBtn").textContent = "Loading sounds…";
   await engine.init();
   engine.resume();
   for (const k in engine.global) engine.set(k, engine.global[k], true);
@@ -552,12 +751,12 @@ async function start() {
   ready = true;
   $("#splash").classList.add("gone");
   midi.start();
-  uiDirty.knobs = uiDirty.transport = uiDirty.grid = true;
+  takeRec.init().catch((e) => console.warn("take recorder", e));
+  Object.keys(uiDirty).forEach((k) => (uiDirty[k] = true));
 }
 
 boot();
 
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 
-// test hook
-window.__ra = { engine, seq, midi, state, hit, setParam, selectKit };
+window.__ra = { engine, seq, midi, state, hit, setParam, selectKit, takeRec, stopTake };
