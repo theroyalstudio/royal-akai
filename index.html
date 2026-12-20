@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Royal Akai</title>
+<meta name="theme-color" content="#14110f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Royal Akai">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="brand"><b>ROYAL</b><i>AKAI</i></div>
+    <div class="kitsel">
+      <button id="kitPrev" class="arrow" aria-label="Previous kit">‹</button>
+      <button id="kitName" class="lcd">BOOM BAP</button>
+      <button id="kitNext" class="arrow" aria-label="Next kit">›</button>
+    </div>
+    <button id="led" class="led" aria-label="MIDI status"><span></span>MIDI</button>
+  </header>
+
+  <nav class="tabs">
+    <button data-tab="knobs" class="on">KNOBS</button>
+    <button data-tab="seq">SEQ</button>
+    <button data-tab="kits">KITS</button>
+    <button data-tab="sample">SAMPLE</button>
+    <button data-tab="midi">MIDI</button>
+  </nav>
+
+  <main class="screen">
+    <section id="tab-knobs" class="panel on">
+      <div id="knobs" class="knobs"></div>
+      <div class="row small">
+        <span class="hint">Pitch · Start · Decay act on</span>
+        <div class="seg" id="knobMode">
+          <button data-mode="all" class="on">ALL PADS</button>
+          <button data-mode="pad">PAD <b id="selPadNum">1</b></button>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-seq" class="panel">
+      <div id="grid" class="grid"></div>
+      <div class="row">
+        <div class="seg" id="patterns">
+          <button data-p="0" class="on">A</button><button data-p="1">B</button><button data-p="2">C</button><button data-p="3">D</button>
+        </div>
+        <button id="quant" class="chip on">QUANT</button>
+        <button id="clrRow" class="chip">CLR PAD</button>
+        <button id="clrAll" class="chip">CLR ALL</button>
+      </div>
+    </section>
+
+    <section id="tab-kits" class="panel">
+      <div id="kitList" class="kitlist"></div>
+    </section>
+
+    <section id="tab-sample" class="panel">
+      <div class="row">
+        <button id="recBtn" class="chip big rec">● REC</button>
+        <label class="chip big">LOAD FILE<input id="fileIn" type="file" accept="audio/*" hidden></label>
+        <span id="recInfo" class="lcd mini">READY</span>
+      </div>
+      <div class="wavewrap">
+        <canvas id="wave"></canvas>
+        <div class="handle" id="hStart"></div>
+        <div class="handle" id="hEnd"></div>
+        <div class="waveempty" id="waveEmpty">Record or load a sound, then drag the two handles to trim it.</div>
+      </div>
+      <div class="row">
+        <button id="prevBtn" class="chip">▶ PREVIEW</button>
+        <button id="trimBtn" class="chip">AUTO TRIM</button>
+        <button id="resetPad" class="chip">RESET PAD</button>
+      </div>
+      <div class="row small"><span class="hint">Assign to pad</span><div id="assign" class="assign"></div></div>
+    </section>
+
+    <section id="tab-midi" class="panel">
+      <div id="midiStatus" class="midistatus"></div>
+      <div id="devices" class="devices"></div>
+      <div class="row">
+        <button id="learnPads" class="chip">LEARN PADS</button>
+        <button id="learnKnobs" class="chip">LEARN KNOBS</button>
+        <button id="resetMap" class="chip">RESET</button>
+      </div>
+      <div id="mapView" class="mapview"></div>
+      <div id="monitor" class="monitor"></div>
+    </section>
+  </main>
+
+  <section class="transport">
+    <button id="play" class="tbtn play" aria-label="Play">▶</button>
+    <button id="rec" class="tbtn recb" aria-label="Record">●</button>
+    <div class="dial" id="bpmDial"><small>BPM</small><b id="bpmVal">90</b></div>
+    <div class="dial" id="swingDial"><small>SWING</small><b id="swingVal">50%</b></div>
+    <button id="tap" class="tbtn tap">TAP</button>
+  </section>
+
+  <section id="pads" class="pads"></section>
+</div>
+
+<div id="splash" class="splash">
+  <div class="splashin">
+    <div class="logo"><b>ROYAL</b><i>AKAI</i></div>
+    <p>POCKET MPC</p>
+    <button id="startBtn">TAP TO START</button>
+    <small id="splashNote"></small>
+  </div>
+</div>
+
+<div id="learnBox" class="learnbox" hidden><b id="learnText"></b><button id="learnStop" class="chip">DONE</button></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
