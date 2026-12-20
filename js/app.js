@@ -102,6 +102,7 @@ function buildPads() {
   // LPD8 layout: top row is pads 5–8, bottom row pads 1–4
   for (const i of [4, 5, 6, 7, 0, 1, 2, 3]) {
     const p = el("div", "pad");
+    p.dataset.pad = i;
     p.style.setProperty("--c", PAD_COLORS[i]);
     p.innerHTML = `<span class="pn">${i + 1}</span><span class="pl"></span><span class="glow"></span><span class="mk"></span>`;
     p.addEventListener("pointerdown", (e) => {
@@ -579,6 +580,7 @@ function buildAssign() {
 
 function setSample(buf, name) {
   stopPreview();
+  smp.pad = null; // a new sound isn't on a pad yet
   smp.buf = buf; smp.name = name; smp.vs = 0; smp.ve = 1;
   [smp.s, smp.e] = autoTrim(buf);
   // long recordings (voice memos, videos): open zoomed on the first sound so trimming is easy
@@ -587,17 +589,25 @@ function setSample(buf, name) {
   renderWave();
 }
 
-async function assignSample(i) {
+// Undo: each entry is the pads' sounds from before one assignment (or one drop of several files)
+const undoStack = [];
+let undoBatch = null;
+async function assignSample(i, { retrim = false, play = true } = {}) {
   if (!smp.buf) { $("#recInfo").textContent = "Nothing to assign"; return; }
   if ((smp.e - smp.s) * smp.buf.duration > 30) { $("#recInfo").textContent = "Trim to 30 s or less"; return; }
   const out = crop(engine.ctx, smp.buf, smp.s, smp.e);
   const kit = KITS[state.kit], key = `${kit.id}:${i}`, name = smp.name + " " + (i + 1);
+  if (!retrim) {
+    const entry = { i, key, kit: state.kit, prev: userSamples[key] || null };
+    if (undoBatch) undoBatch.push(entry); else { undoStack.push([entry]); if (undoStack.length > 20) undoStack.shift(); }
+  }
+  smp.pad = i; // the trim view now edits this pad: moving S or E updates it
   userSamples[key] = { buf: out, name };
   engine.buffers[i] = out; engine.chokes[i] = null;
   engine.pad[i] = { pitch: 0.5, start: 0, decay: 1 };
   labelPads();
-  hit(i, 0.9, "touch");
-  $("#recInfo").textContent = `On pad ${i + 1}`;
+  if (play) hit(i, 0.9, "touch");
+  $("#recInfo").textContent = retrim ? `Pad ${i + 1} trimmed` : `On pad ${i + 1}`;
   try { await saveSample(key, out, name); } catch (e) { console.warn(e); $("#recInfo").textContent = `Pad ${i + 1}, not saved`; }
 }
 
@@ -623,18 +633,52 @@ async function loadFile(e) {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   return loadBlob(f);
 }
-async function loadBlob(f) {
+// the sound of any audio or video file the browser can open
+async function readSound(f) {
   engine.resume();
   const name = (f.name || "Sound").replace(/\.[^.]+$/, "").replace(/^(IMG|VID|RPReplay)_?/i, "").slice(0, 10) || "Sound";
   $("#recInfo").textContent = "Reading…";
-  try { setSample(await decode(engine.ctx, await f.arrayBuffer()), name); return; }
+  try { return { buf: await decode(engine.ctx, await f.arrayBuffer()), name }; }
   catch (err) { console.warn("decode failed, playing it instead", err); }
   // videos and some formats: play the file silently and capture its sound (up to a minute)
-  try {
-    const buf = await extractByPlaying(engine.ctx, f, (p) => ($("#recInfo").textContent = `Extracting ${Math.round(p * 100)}%`));
-    setSample(buf, name);
-  } catch (err) { console.warn(err); $("#recInfo").textContent = "Can't read that file"; }
+  try { return { buf: await extractByPlaying(engine.ctx, f, (p) => ($("#recInfo").textContent = `Extracting ${Math.round(p * 100)}%`)), name }; }
+  catch (err) { console.warn(err); $("#recInfo").textContent = "Can't read that file"; return null; }
 }
+async function loadBlob(f) {
+  const r = await readSound(f);
+  if (r) setSample(r.buf, r.name);
+}
+// drop straight onto a pad: auto-trimmed (first sound, 4 s at most for long files), on the pad, played once.
+// several files fill the pads in order from there. The trim view stays on the last one.
+async function dropOnPads(files, first) {
+  await start(); showTab("sample");
+  undoBatch = [];
+  let i = first, done = 0;
+  for (const f of files) {
+    if (i > 7) break;
+    const r = await readSound(f);
+    if (!r) continue;
+    setSample(r.buf, r.name);
+    await assignSample(i);
+    i++; done++;
+  }
+  if (undoBatch.length) undoStack.push(undoBatch);
+  undoBatch = null;
+  if (done > 1) $("#recInfo").textContent = `Pads ${first + 1} to ${first + done}`;
+}
+$("#undoPad").addEventListener("click", async () => {
+  const entry = undoStack.pop();
+  if (!entry) { $("#recInfo").textContent = "Nothing to undo"; return; }
+  let reload = false;
+  for (const { i, key, prev } of [...entry].reverse()) {
+    if (prev) { userSamples[key] = prev; await saveSample(key, prev.buf, prev.name).catch(() => {}); }
+    else { delete userSamples[key]; await deleteSample(key).catch(() => {}); }
+    reload = true;
+    if (smp.pad === i) smp.pad = null;
+  }
+  if (reload) applyKit(await getKit(state.kit));
+  $("#recInfo").textContent = entry.length > 1 ? `Pads ${entry[0].i + 1} to ${entry[entry.length - 1].i + 1} back` : `Pad ${entry[0].i + 1} back`;
+});
 $("#fileIn").addEventListener("change", loadFile);
 $("#galleryIn").addEventListener("change", loadFile);
 
@@ -663,7 +707,7 @@ $("#zoomBtn").addEventListener("click", () => {
   else { const pad = (smp.e - smp.s) * 0.25; smp.vs = Math.max(0, smp.s - pad); smp.ve = Math.min(1, smp.e + pad); }
   renderWave();
 });
-$("#trimBtn").addEventListener("click", () => { if (smp.buf) { [smp.s, smp.e] = autoTrim(smp.buf); renderWave(); } });
+$("#trimBtn").addEventListener("click", () => { if (smp.buf) { [smp.s, smp.e] = autoTrim(smp.buf); renderWave(); if (smp.pad != null) assignSample(smp.pad, { retrim: true, play: false }); } });
 $("#resetPad").addEventListener("click", async () => {
   const kit = KITS[state.kit], key = `${kit.id}:${state.sel}`;
   if (!userSamples[key]) { $("#recInfo").textContent = `Pad ${state.sel + 1} is the kit's own`; return; }
@@ -691,7 +735,7 @@ $("#resetPad").addEventListener("click", async () => {
     move(v);
   });
   wrap.addEventListener("pointermove", (e) => { if (which && wrap.hasPointerCapture(e.pointerId)) move(at(e)); });
-  const end = () => { which = null; };
+  const end = () => { if (which && smp.pad != null) assignSample(smp.pad, { retrim: true, play: false }); which = null; };
   wrap.addEventListener("pointerup", end); wrap.addEventListener("pointercancel", end);
 }
 
@@ -1108,16 +1152,18 @@ requestAnimationFrame(songFrame);
   let depth = 0;
   const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
   document.addEventListener("dragenter", (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth++; document.body.classList.add("dropping"); });
-  document.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; document.body.classList.remove("dropping"); } });
-  document.addEventListener("dragover", (e) => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
+  document.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; document.body.classList.remove("dropping"); mark(null); } });
+  const mark = (pad) => padEls.forEach((p) => p.classList.toggle("dropto", p === pad));
+  document.addEventListener("dragover", (e) => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; mark(e.target.closest?.(".pad")); } });
   document.addEventListener("drop", async (e) => {
     if (!hasFiles(e)) return;
-    e.preventDefault(); depth = 0; document.body.classList.remove("dropping");
-    const f = [...e.dataTransfer.files][0]; if (!f) return;
+    e.preventDefault(); depth = 0; document.body.classList.remove("dropping"); mark(null);
+    const files = [...e.dataTransfer.files], f = files[0]; if (!f) return;
     await start();
     if (/\.json$/i.test(f.name)) { $("#sessFile").files = e.dataTransfer.files; $("#sessFile").dispatchEvent(new Event("change")); return; }
-    if ($("#tab-song").classList.contains("on")) return loadSong(f);
-    showTab("sample"); loadBlob(f);
+    const pad = e.target.closest?.(".pad");
+    if (!pad && $("#tab-song").classList.contains("on")) return loadSong(f);
+    dropOnPads(files.filter((x) => !/\.json$/i.test(x.name)), pad ? +pad.dataset.pad : state.sel);
   });
 }
 

@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=15">
+<link rel="stylesheet" href="app.css?v=16">
 </head>
 <body>
 <div id="app">
@@ -88,6 +88,7 @@
         <button id="trimBtn" type="button" class="opt">Auto trim</button>
         <button id="resetTrim" type="button" class="opt">Whole</button>
         <button id="resetPad" type="button" class="opt">Reset pad</button>
+        <button id="undoPad" type="button" class="opt">Undo</button>
         <button id="copySnd" type="button" class="opt">Copy</button>
         <button id="pasteSnd" type="button" class="opt">Paste</button>
       </div>
@@ -97,7 +98,7 @@
       </div>
       <div class="row"><span class="label">Put on pad</span><span id="assign" class="assign"></span></div>
       <p class="note">Photos takes the sound of a video from your gallery. Files opens sound files and voice memos (in Voice Memos tap ··· then Save to Files).</p>
-      <p class="note">On a computer, drag a video or sound file onto the page.</p>
+      <p class="note">On a computer, drag videos or sounds straight onto a pad: the first sound goes on it, ready to play. Drop several to fill the pads in order. Drop anywhere else for the selected pad. The waveform then edits that pad: move S or E and the pad updates. Undo puts the old sound back.</p>
       <p class="note">From the Photos app: open a video, tap Share, then Copy. Come back here and tap Paste. If that doesn't take, open this page in Safari, load the video with Photos, trim it and tap Copy, then Paste here. Nothing is uploaded.</p>
     </section>
 
@@ -186,7 +187,7 @@
       <div id="mapView" class="mapview"></div>
       <h2 class="section-label">Activity</h2>
       <div id="monitor" class="monitor"></div>
-      <p class="note">Royal Akai version 15</p>
+      <p class="note">Royal Akai version 16</p>
     </section>
   </main>
 
@@ -205,6 +206,6 @@
 
 <div id="learnBox" class="learnbox" hidden><span id="learnText"></span><button id="learnStop" type="button" class="opt">Done</button></div>
 
-<script type="module" src="js/app.js?v=15"></script>
+<script type="module" src="js/app.js?v=16"></script>
 </body>
 </html>
