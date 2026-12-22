@@ -1,0 +1,86 @@
+name: Build Royal Akai plugin (Mac)
+on:
+  push:
+    paths: ["plugin/**", ".github/workflows/plugin.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: plugin-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: "Configure (universal: Apple silicon + Intel)"
+        run: |
+          cmake -S plugin -B build -DCMAKE_BUILD_TYPE=Release -DRA_TESTS=ON \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build
+        run: cmake --build build --config Release -j 4 --target RoyalAkai_VST3 RoyalAkai_AU RoyalAkai_Standalone RoyalAkaiTest
+
+      - name: Make a test video
+        run: |
+          which ffmpeg || brew install ffmpeg
+          ffmpeg -y -f lavfi -i testsrc=size=640x360:rate=30 -f lavfi -i "sine=frequency=330:duration=6" \
+            -t 6 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest test-video.mp4
+
+      - name: Self-test (engine, video load + trim, saved state)
+        run: |
+          T=build/RoyalAkaiTest_artefacts/Release/RoyalAkaiTest
+          "$T" test-out "$PWD/test-video.mp4"
+
+      - name: Same tempo as the web app
+        run: node plugin/tests/tempo-crosscheck.mjs test-out/tempo-cases.json
+
+      - name: Sign (ad hoc) and package
+        run: |
+          A=build/RoyalAkai_artefacts/Release
+          mkdir -p dist/stage/Library/Audio/Plug-Ins/VST3 dist/stage/Library/Audio/Plug-Ins/Components dist/zip
+          for b in "$A/VST3/Royal Akai.vst3" "$A/AU/Royal Akai.component" "$A/Standalone/Royal Akai.app"; do
+            codesign --force --deep -s - "$b"
+          done
+          cp -R "$A/VST3/Royal Akai.vst3" dist/stage/Library/Audio/Plug-Ins/VST3/
+          cp -R "$A/AU/Royal Akai.component" dist/stage/Library/Audio/Plug-Ins/Components/
+          pkgbuild --root dist/stage --install-location / --identifier com.theroyalstudio.royalakai.pkg \
+            --version "0.1.${{ github.run_number }}" "dist/Royal Akai Installer.pkg"
+          cp -R "$A/VST3/Royal Akai.vst3" "$A/AU/Royal Akai.component" "$A/Standalone/Royal Akai.app" dist/zip/
+          cp plugin/INSTALL.txt dist/zip/
+          (cd dist/zip && ditto -c -k --sequesterRsrc . ../RoyalAkai-mac.zip)
+          ls -la dist
+
+      - name: Validate the Audio Unit
+        continue-on-error: true
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/RoyalAkai_artefacts/Release/AU/Royal Akai.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          auval -v aumu RyAk Ryst | tail -20
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RoyalAkai-mac
+          path: |
+            dist/RoyalAkai-mac.zip
+            dist/Royal Akai Installer.pkg
+            test-out/*.png
+
+      - name: Publish the download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: plugin-latest
+          target_commitish: ${{ github.sha }}
+          name: Royal Akai plugin (latest build)
+          prerelease: true
+          body: |
+            Royal Akai as a VST3 / Audio Unit for Ableton on the Mac (Apple silicon and Intel), built from ${{ github.sha }}.
+            Easiest: download **Royal Akai Installer.pkg**, right-click it, Open (it is not signed by Apple). Then rescan plug-ins in Ableton.
+            Or take **RoyalAkai-mac.zip** and follow INSTALL.txt inside.
+          files: |
+            dist/RoyalAkai-mac.zip
+            dist/Royal Akai Installer.pkg

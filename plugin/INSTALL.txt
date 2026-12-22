@@ -1,0 +1,48 @@
+ROYAL AKAI for Ableton (Mac)
+
+EASY WAY
+1. Download "Royal Akai Installer.pkg".
+2. Right-click it and choose Open (it isn't signed by Apple, so a plain double-click is blocked).
+   If the Mac still refuses: System Settings > Privacy & Security > Open Anyway.
+3. In Ableton: Settings > Plug-Ins: turn on "Use Audio Units v2" and/or "Use VST3 Plug-in System Folders", then Rescan.
+
+BY HAND (this zip)
+1. Copy "Royal Akai.vst3" to  ~/Library/Audio/Plug-Ins/VST3/
+   Copy "Royal Akai.component" to  ~/Library/Audio/Plug-Ins/Components/
+2. Open Terminal and paste:
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Royal Akai.vst3" ~/Library/Audio/Plug-Ins/Components/"Royal Akai.component"
+3. Rescan plug-ins in Ableton.
+"Royal Akai.app" is the same instrument without Ableton (open it with right-click > Open).
+
+PLAYING IT WITH THE LPD8
+- Put Royal Akai on a MIDI track and arm the track (or set Monitor to In).
+- Ableton Settings > Link, Tempo & MIDI: LPD8 input, Track = On.
+  If the LPD8 is chosen as a Control Surface there, set that to None so the knobs reach the plug-in.
+- Pads: notes 36-43 (factory setting) play pads 1-8.
+- Knobs: CC 70-77 (LPD8 MK2) or CC 1-8 (MK1) turn knobs 1-8.
+- PROG CHNG + a pad picks a kit.
+- Knobs for Pitch, Start and Decay act on the last pad you hit.
+- Click a knob's name to choose what it controls.
+
+TEMPO FROM YOUR PLAYING
+- Play the pads freely, no click. TEMPO at the top shows the BPM it hears (from the last 8 s).
+  A ~ in front means it isn't sure yet.
+- SET takes the last 12 s, and copies the BPM: click Ableton's tempo box and paste.
+  (A plug-in can't change Ableton's tempo itself.)
+- x2 and /2 fix half or double time. Same method as the web app, so both give the same number.
+- To analyse something you recorded, play the clip back through Royal Akai.
+
+SOUND QUALITY
+- Unpitched pads play your samples untouched. Pitching and sample rate conversion use high
+  quality interpolation. Your sounds are saved in the Ableton set at 24-bit.
+- COMP at the top switches the bus compressor. Off, with the effects at rest, nothing colours the sound.
+
+SAMPLING A VIDEO
+- Drag a video (mov, mp4) or sound from Finder, or a clip from Ableton, onto a pad.
+  Its sound is on the pad straight away: the first sound in the file, up to 4 seconds.
+- Drop anywhere else in the window: it goes on the selected pad (white outline).
+- Drop several files at once: they fill the pads in order from where you drop.
+- To fine-tune, drag S and E (scroll to zoom). The pad updates when you let go,
+  and you see the video frame at S. PLAY/STOP, UNDO gives the old sound back, DONE closes it.
+- Your sounds are saved inside the Ableton set.
+- Right-click a pad: load, back to the kit sound, choke group.

@@ -1,0 +1,1036 @@
+[
+ {
+  "id": "boombap",
+  "name": "Boom Bap",
+  "group": "",
+  "pads": [
+   {
+    "name": "Kick",
+    "choke": 0,
+    "file": "k00_p0.wav"
+   },
+   {
+    "name": "Snare",
+    "choke": 0,
+    "file": "k00_p1.wav"
+   },
+   {
+    "name": "Clap",
+    "choke": 0,
+    "file": "k00_p2.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k00_p3.wav"
+   },
+   {
+    "name": "Open Hat",
+    "choke": 1,
+    "file": "k00_p4.wav"
+   },
+   {
+    "name": "Rim",
+    "choke": 0,
+    "file": "k00_p5.wav"
+   },
+   {
+    "name": "Scratch",
+    "choke": 0,
+    "file": "k00_p6.wav"
+   },
+   {
+    "name": "Hey!",
+    "choke": 0,
+    "file": "k00_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "oldschool",
+  "name": "Old School",
+  "group": "",
+  "pads": [
+   {
+    "name": "808 Kick",
+    "choke": 0,
+    "file": "k01_p0.wav"
+   },
+   {
+    "name": "808 Snare",
+    "choke": 0,
+    "file": "k01_p1.wav"
+   },
+   {
+    "name": "Clap",
+    "choke": 0,
+    "file": "k01_p2.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k01_p3.wav"
+   },
+   {
+    "name": "Open Hat",
+    "choke": 1,
+    "file": "k01_p4.wav"
+   },
+   {
+    "name": "Cowbell",
+    "choke": 0,
+    "file": "k01_p5.wav"
+   },
+   {
+    "name": "Scratch",
+    "choke": 0,
+    "file": "k01_p6.wav"
+   },
+   {
+    "name": "Ahh",
+    "choke": 0,
+    "file": "k01_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "lofi",
+  "name": "Lo-Fi",
+  "group": "",
+  "pads": [
+   {
+    "name": "Dusty Kick",
+    "choke": 0,
+    "file": "k02_p0.wav"
+   },
+   {
+    "name": "Soft Snare",
+    "choke": 0,
+    "file": "k02_p1.wav"
+   },
+   {
+    "name": "Snap",
+    "choke": 0,
+    "file": "k02_p2.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k02_p3.wav"
+   },
+   {
+    "name": "Shaker",
+    "choke": 0,
+    "file": "k02_p4.wav"
+   },
+   {
+    "name": "Rim",
+    "choke": 0,
+    "file": "k02_p5.wav"
+   },
+   {
+    "name": "Keys",
+    "choke": 0,
+    "file": "k02_p6.wav"
+   },
+   {
+    "name": "Vinyl Bed",
+    "choke": 0,
+    "file": "k02_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "trap",
+  "name": "Trap",
+  "group": "",
+  "pads": [
+   {
+    "name": "Kick",
+    "choke": 0,
+    "file": "k03_p0.wav"
+   },
+   {
+    "name": "Snare",
+    "choke": 0,
+    "file": "k03_p1.wav"
+   },
+   {
+    "name": "Clap",
+    "choke": 0,
+    "file": "k03_p2.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k03_p3.wav"
+   },
+   {
+    "name": "Open Hat",
+    "choke": 1,
+    "file": "k03_p4.wav"
+   },
+   {
+    "name": "Perc",
+    "choke": 0,
+    "file": "k03_p5.wav"
+   },
+   {
+    "name": "808",
+    "choke": 0,
+    "file": "k03_p6.wav"
+   },
+   {
+    "name": "Yeah",
+    "choke": 0,
+    "file": "k03_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "nineties",
+  "name": "90s",
+  "group": "",
+  "pads": [
+   {
+    "name": "Heavy Kick",
+    "choke": 0,
+    "file": "k04_p0.wav"
+   },
+   {
+    "name": "Fat Snare",
+    "choke": 0,
+    "file": "k04_p1.wav"
+   },
+   {
+    "name": "Clap",
+    "choke": 0,
+    "file": "k04_p2.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k04_p3.wav"
+   },
+   {
+    "name": "Open Hat",
+    "choke": 1,
+    "file": "k04_p4.wav"
+   },
+   {
+    "name": "Tambourine",
+    "choke": 0,
+    "file": "k04_p5.wav"
+   },
+   {
+    "name": "Scratch",
+    "choke": 0,
+    "file": "k04_p6.wav"
+   },
+   {
+    "name": "Horn Stab",
+    "choke": 0,
+    "file": "k04_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "experimental",
+  "name": "Experimental",
+  "group": "",
+  "pads": [
+   {
+    "name": "Glitch Kick",
+    "choke": 0,
+    "file": "k05_p0.wav"
+   },
+   {
+    "name": "Noise Snare",
+    "choke": 0,
+    "file": "k05_p1.wav"
+   },
+   {
+    "name": "Metal",
+    "choke": 0,
+    "file": "k05_p2.wav"
+   },
+   {
+    "name": "Crush Hat",
+    "choke": 1,
+    "file": "k05_p3.wav"
+   },
+   {
+    "name": "Laser",
+    "choke": 0,
+    "file": "k05_p4.wav"
+   },
+   {
+    "name": "Swell",
+    "choke": 0,
+    "file": "k05_p5.wav"
+   },
+   {
+    "name": "Robot",
+    "choke": 0,
+    "file": "k05_p6.wav"
+   },
+   {
+    "name": "Drone",
+    "choke": 0,
+    "file": "k05_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "jazz",
+  "name": "Jazz Dust",
+  "group": "",
+  "pads": [
+   {
+    "name": "Soft Kick",
+    "choke": 0,
+    "file": "k06_p0.wav"
+   },
+   {
+    "name": "Brush",
+    "choke": 0,
+    "file": "k06_p1.wav"
+   },
+   {
+    "name": "Rim",
+    "choke": 0,
+    "file": "k06_p2.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k06_p3.wav"
+   },
+   {
+    "name": "Ride",
+    "choke": 0,
+    "file": "k06_p4.wav"
+   },
+   {
+    "name": "Upright",
+    "choke": 0,
+    "file": "k06_p5.wav"
+   },
+   {
+    "name": "Piano Stab",
+    "choke": 0,
+    "file": "k06_p6.wav"
+   },
+   {
+    "name": "Sax Chop",
+    "choke": 0,
+    "file": "k06_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "westcoast",
+  "name": "West Coast",
+  "group": "",
+  "pads": [
+   {
+    "name": "Kick",
+    "choke": 0,
+    "file": "k07_p0.wav"
+   },
+   {
+    "name": "Snare",
+    "choke": 0,
+    "file": "k07_p1.wav"
+   },
+   {
+    "name": "Clap",
+    "choke": 0,
+    "file": "k07_p2.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k07_p3.wav"
+   },
+   {
+    "name": "Open Hat",
+    "choke": 1,
+    "file": "k07_p4.wav"
+   },
+   {
+    "name": "Shaker",
+    "choke": 0,
+    "file": "k07_p5.wav"
+   },
+   {
+    "name": "Whistle",
+    "choke": 0,
+    "file": "k07_p6.wav"
+   },
+   {
+    "name": "Funk Bass",
+    "choke": 0,
+    "file": "k07_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "drill",
+  "name": "Drill",
+  "group": "",
+  "pads": [
+   {
+    "name": "Kick",
+    "choke": 0,
+    "file": "k08_p0.wav"
+   },
+   {
+    "name": "Snare",
+    "choke": 0,
+    "file": "k08_p1.wav"
+   },
+   {
+    "name": "Rim",
+    "choke": 0,
+    "file": "k08_p2.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k08_p3.wav"
+   },
+   {
+    "name": "Perc",
+    "choke": 0,
+    "file": "k08_p4.wav"
+   },
+   {
+    "name": "808 Up",
+    "choke": 0,
+    "file": "k08_p5.wav"
+   },
+   {
+    "name": "808 Down",
+    "choke": 0,
+    "file": "k08_p6.wav"
+   },
+   {
+    "name": "Dark Pad",
+    "choke": 0,
+    "file": "k08_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "phonk",
+  "name": "Phonk",
+  "group": "",
+  "pads": [
+   {
+    "name": "Kick",
+    "choke": 0,
+    "file": "k09_p0.wav"
+   },
+   {
+    "name": "Snare",
+    "choke": 0,
+    "file": "k09_p1.wav"
+   },
+   {
+    "name": "Clap",
+    "choke": 0,
+    "file": "k09_p2.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k09_p3.wav"
+   },
+   {
+    "name": "Cowbell",
+    "choke": 0,
+    "file": "k09_p4.wav"
+   },
+   {
+    "name": "Cowbell Lo",
+    "choke": 0,
+    "file": "k09_p5.wav"
+   },
+   {
+    "name": "Distorted 808",
+    "choke": 0,
+    "file": "k09_p6.wav"
+   },
+   {
+    "name": "Memphis Vox",
+    "choke": 0,
+    "file": "k09_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "neosoul",
+  "name": "Neo Soul",
+  "group": "",
+  "pads": [
+   {
+    "name": "Kick",
+    "choke": 0,
+    "file": "k10_p0.wav"
+   },
+   {
+    "name": "Snare",
+    "choke": 0,
+    "file": "k10_p1.wav"
+   },
+   {
+    "name": "Rim",
+    "choke": 0,
+    "file": "k10_p2.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k10_p3.wav"
+   },
+   {
+    "name": "Shaker",
+    "choke": 0,
+    "file": "k10_p4.wav"
+   },
+   {
+    "name": "Keys Maj9",
+    "choke": 0,
+    "file": "k10_p5.wav"
+   },
+   {
+    "name": "Keys Min9",
+    "choke": 0,
+    "file": "k10_p6.wav"
+   },
+   {
+    "name": "Finger Bass",
+    "choke": 0,
+    "file": "k10_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "dembow",
+  "name": "Dembow",
+  "group": "",
+  "pads": [
+   {
+    "name": "Kick",
+    "choke": 0,
+    "file": "k11_p0.wav"
+   },
+   {
+    "name": "Snare",
+    "choke": 0,
+    "file": "k11_p1.wav"
+   },
+   {
+    "name": "Clap",
+    "choke": 0,
+    "file": "k11_p2.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k11_p3.wav"
+   },
+   {
+    "name": "Timbal Hi",
+    "choke": 0,
+    "file": "k11_p4.wav"
+   },
+   {
+    "name": "Timbal Lo",
+    "choke": 0,
+    "file": "k11_p5.wav"
+   },
+   {
+    "name": "Guiro",
+    "choke": 0,
+    "file": "k11_p6.wav"
+   },
+   {
+    "name": "Bass",
+    "choke": 0,
+    "file": "k11_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "warehouse",
+  "name": "Warehouse",
+  "group": "",
+  "pads": [
+   {
+    "name": "Rumble Kick",
+    "choke": 0,
+    "file": "k12_p0.wav"
+   },
+   {
+    "name": "Clap",
+    "choke": 0,
+    "file": "k12_p1.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k12_p2.wav"
+   },
+   {
+    "name": "Open Hat",
+    "choke": 1,
+    "file": "k12_p3.wav"
+   },
+   {
+    "name": "Ride",
+    "choke": 0,
+    "file": "k12_p4.wav"
+   },
+   {
+    "name": "Rim",
+    "choke": 0,
+    "file": "k12_p5.wav"
+   },
+   {
+    "name": "Acid",
+    "choke": 0,
+    "file": "k12_p6.wav"
+   },
+   {
+    "name": "Riser",
+    "choke": 0,
+    "file": "k12_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "peaktime",
+  "name": "Peak Time",
+  "group": "",
+  "pads": [
+   {
+    "name": "Kick",
+    "choke": 0,
+    "file": "k13_p0.wav"
+   },
+   {
+    "name": "Clap",
+    "choke": 0,
+    "file": "k13_p1.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k13_p2.wav"
+   },
+   {
+    "name": "Open Hat",
+    "choke": 1,
+    "file": "k13_p3.wav"
+   },
+   {
+    "name": "Shaker",
+    "choke": 0,
+    "file": "k13_p4.wav"
+   },
+   {
+    "name": "Stab",
+    "choke": 0,
+    "file": "k13_p5.wav"
+   },
+   {
+    "name": "Sub",
+    "choke": 0,
+    "file": "k13_p6.wav"
+   },
+   {
+    "name": "Down Sweep",
+    "choke": 0,
+    "file": "k13_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "dubtechno",
+  "name": "Dub Techno",
+  "group": "",
+  "pads": [
+   {
+    "name": "Soft Kick",
+    "choke": 0,
+    "file": "k14_p0.wav"
+   },
+   {
+    "name": "Rim",
+    "choke": 0,
+    "file": "k14_p1.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k14_p2.wav"
+   },
+   {
+    "name": "Shaker",
+    "choke": 0,
+    "file": "k14_p3.wav"
+   },
+   {
+    "name": "Dub Chord",
+    "choke": 0,
+    "file": "k14_p4.wav"
+   },
+   {
+    "name": "Dub Chord Lo",
+    "choke": 0,
+    "file": "k14_p5.wav"
+   },
+   {
+    "name": "Sub",
+    "choke": 0,
+    "file": "k14_p6.wav"
+   },
+   {
+    "name": "Hiss Bed",
+    "choke": 0,
+    "file": "k14_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "minimal",
+  "name": "Minimal",
+  "group": "",
+  "pads": [
+   {
+    "name": "Click Kick",
+    "choke": 0,
+    "file": "k15_p0.wav"
+   },
+   {
+    "name": "Snap",
+    "choke": 0,
+    "file": "k15_p1.wav"
+   },
+   {
+    "name": "Tick",
+    "choke": 1,
+    "file": "k15_p2.wav"
+   },
+   {
+    "name": "Open Hat",
+    "choke": 1,
+    "file": "k15_p3.wav"
+   },
+   {
+    "name": "Wood",
+    "choke": 0,
+    "file": "k15_p4.wav"
+   },
+   {
+    "name": "Bleep",
+    "choke": 0,
+    "file": "k15_p5.wav"
+   },
+   {
+    "name": "Tom",
+    "choke": 0,
+    "file": "k15_p6.wav"
+   },
+   {
+    "name": "Sub Blip",
+    "choke": 0,
+    "file": "k15_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "cosmic",
+  "name": "Cosmic Jazz",
+  "group": "",
+  "pads": [
+   {
+    "name": "Soft Kick",
+    "choke": 0,
+    "file": "k16_p0.wav"
+   },
+   {
+    "name": "Brush",
+    "choke": 0,
+    "file": "k16_p1.wav"
+   },
+   {
+    "name": "Rim",
+    "choke": 0,
+    "file": "k16_p2.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k16_p3.wav"
+   },
+   {
+    "name": "FM Keys",
+    "choke": 0,
+    "file": "k16_p4.wav"
+   },
+   {
+    "name": "Harp Arp",
+    "choke": 0,
+    "file": "k16_p5.wav"
+   },
+   {
+    "name": "Modular Bell",
+    "choke": 0,
+    "file": "k16_p6.wav"
+   },
+   {
+    "name": "Strings",
+    "choke": 0,
+    "file": "k16_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "euphoric",
+  "name": "Euphoric",
+  "group": "",
+  "pads": [
+   {
+    "name": "Break Kick",
+    "choke": 0,
+    "file": "k17_p0.wav"
+   },
+   {
+    "name": "Break Snare",
+    "choke": 0,
+    "file": "k17_p1.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k17_p2.wav"
+   },
+   {
+    "name": "Open Hat",
+    "choke": 1,
+    "file": "k17_p3.wav"
+   },
+   {
+    "name": "Glow Stab",
+    "choke": 0,
+    "file": "k17_p4.wav"
+   },
+   {
+    "name": "Choir",
+    "choke": 0,
+    "file": "k17_p5.wav"
+   },
+   {
+    "name": "Sub",
+    "choke": 0,
+    "file": "k17_p6.wav"
+   },
+   {
+    "name": "Arp",
+    "choke": 0,
+    "file": "k17_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "modular",
+  "name": "Modular Grit",
+  "group": "",
+  "pads": [
+   {
+    "name": "Dist Kick",
+    "choke": 0,
+    "file": "k18_p0.wav"
+   },
+   {
+    "name": "Noise Snare",
+    "choke": 0,
+    "file": "k18_p1.wav"
+   },
+   {
+    "name": "Metal",
+    "choke": 0,
+    "file": "k18_p2.wav"
+   },
+   {
+    "name": "Crush Hat",
+    "choke": 1,
+    "file": "k18_p3.wav"
+   },
+   {
+    "name": "Pulse",
+    "choke": 0,
+    "file": "k18_p4.wav"
+   },
+   {
+    "name": "Swell",
+    "choke": 0,
+    "file": "k18_p5.wav"
+   },
+   {
+    "name": "Grit Bass",
+    "choke": 0,
+    "file": "k18_p6.wav"
+   },
+   {
+    "name": "Drone",
+    "choke": 0,
+    "file": "k18_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "acidhouse",
+  "name": "Acid House",
+  "group": "",
+  "pads": [
+   {
+    "name": "808 Kick",
+    "choke": 0,
+    "file": "k19_p0.wav"
+   },
+   {
+    "name": "Clap",
+    "choke": 0,
+    "file": "k19_p1.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k19_p2.wav"
+   },
+   {
+    "name": "Open Hat",
+    "choke": 1,
+    "file": "k19_p3.wav"
+   },
+   {
+    "name": "Cowbell",
+    "choke": 0,
+    "file": "k19_p4.wav"
+   },
+   {
+    "name": "Acid Hi",
+    "choke": 0,
+    "file": "k19_p5.wav"
+   },
+   {
+    "name": "Acid Lo",
+    "choke": 0,
+    "file": "k19_p6.wav"
+   },
+   {
+    "name": "House Piano",
+    "choke": 0,
+    "file": "k19_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "electro",
+  "name": "Electro",
+  "group": "",
+  "pads": [
+   {
+    "name": "808 Kick",
+    "choke": 0,
+    "file": "k20_p0.wav"
+   },
+   {
+    "name": "Electro Snare",
+    "choke": 0,
+    "file": "k20_p1.wav"
+   },
+   {
+    "name": "Clap",
+    "choke": 0,
+    "file": "k20_p2.wav"
+   },
+   {
+    "name": "Hat",
+    "choke": 1,
+    "file": "k20_p3.wav"
+   },
+   {
+    "name": "Cowbell",
+    "choke": 0,
+    "file": "k20_p4.wav"
+   },
+   {
+    "name": "Zap",
+    "choke": 0,
+    "file": "k20_p5.wav"
+   },
+   {
+    "name": "Robot",
+    "choke": 0,
+    "file": "k20_p6.wav"
+   },
+   {
+    "name": "Bass",
+    "choke": 0,
+    "file": "k20_p7.wav"
+   }
+  ]
+ },
+ {
+  "id": "idm",
+  "name": "Glitch IDM",
+  "group": "",
+  "pads": [
+   {
+    "name": "Glitch Kick",
+    "choke": 0,
+    "file": "k21_p0.wav"
+   },
+   {
+    "name": "Crush Snare",
+    "choke": 0,
+    "file": "k21_p1.wav"
+   },
+   {
+    "name": "Click",
+    "choke": 0,
+    "file": "k21_p2.wav"
+   },
+   {
+    "name": "Micro Hat",
+    "choke": 1,
+    "file": "k21_p3.wav"
+   },
+   {
+    "name": "Bleep Arp",
+    "choke": 0,
+    "file": "k21_p4.wav"
+   },
+   {
+    "name": "Grain Vox",
+    "choke": 0,
+    "file": "k21_p5.wav"
+   },
+   {
+    "name": "Reverse",
+    "choke": 0,
+    "file": "k21_p6.wav"
+   },
+   {
+    "name": "Drone",
+    "choke": 0,
+    "file": "k21_p7.wav"
+   }
+  ]
+ }
+]
