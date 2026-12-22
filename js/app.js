@@ -3,7 +3,8 @@ import { Engine, PARAMS, bpmOf } from "./audio.js";
 import { Midi } from "./midi.js";
 import { Seq } from "./seq.js";
 import { Recorder, saveSample, loadSamples, deleteSample, autoTrim, crop, drawWave, decode, micError, extractByPlaying } from "./sampler.js";
-import { TakeRecorder, saveTake, listTakes, deleteTake, wavBlob, mp3Blob, takeMidi, patternMidi, midiBlob, shareFile, fileStamp } from "./take.js";
+import { TakeRecorder, saveTake, listTakes, deleteTake, wavBlob, mp3Blob, takeMidi, patternMidi, midiBlob, shareFile, fileStamp, sampleF } from "./take.js";
+import { detectTempo, TEMPO } from "./tempo.js";
 import { Song, FX_KEYS, FX_DEFAULT, GROUP, filterLabel, fxAt, hasMoves } from "./song.js";
 
 const $ = (s) => document.querySelector(s);
@@ -139,6 +140,7 @@ function hit(i, vel, src) {
   }
   engine.resume();
   engine.play(i, vel);
+  tempoHit();
   if (seq.record(i, vel) != null) uiDirty.grid = true;
   flash(i, vel, src);
   if (state.sel !== i) { state.sel = i; uiDirty.sel = true; if (state.knobMode === "pad") uiDirty.knobs = true; }
@@ -353,7 +355,7 @@ function playTake(t, b) {
   if (playing) { const was = playing.id; try { playing.src.stop(); } catch {} playing = null; renderTakes(); if (was === t.id) return; }
   const n = t.pcm.length / 2, buf = c.createBuffer(2, n, t.sr);
   const L = buf.getChannelData(0), R = buf.getChannelData(1);
-  for (let i = 0; i < n; i++) { L[i] = t.pcm[2 * i] / 32768; R[i] = t.pcm[2 * i + 1] / 32768; }
+  for (let i = 0; i < n; i++) { L[i] = sampleF(t.pcm, 2 * i); R[i] = sampleF(t.pcm, 2 * i + 1); }
   const src = c.createBufferSource(); src.buffer = buf; src.connect(c.destination); src.start();
   playing = { id: t.id, src };
   src.onended = () => { if (playing?.src === src) { playing = null; renderTakes(); } };
@@ -377,9 +379,17 @@ async function loadSession(s) {
   applySnapshot(JSON.parse(JSON.stringify(s.data)));
   if (s.samples) {
     for (const [key, v] of Object.entries(s.samples)) {
-      const pcm = new Int16Array(Uint8Array.from(atob(v.b64), (ch) => ch.charCodeAt(0)).buffer);
-      const b = engine.ctx.createBuffer(1, pcm.length, v.sr);
-      const d = b.getChannelData(0); for (let i = 0; i < pcm.length; i++) d[i] = pcm[i] / 32768;
+      const bytes = (s64) => Uint8Array.from(atob(s64), (ch) => ch.charCodeAt(0)).buffer;
+      let b;
+      if (v.f32) { // version 2: float, every channel
+        const chans = v.f32.map((s64) => new Float32Array(bytes(s64)));
+        b = engine.ctx.createBuffer(chans.length, chans[0].length, v.sr);
+        chans.forEach((c, i) => b.copyToChannel(c, i));
+      } else {     // version 1: 16-bit mono
+        const pcm = new Int16Array(bytes(v.b64));
+        b = engine.ctx.createBuffer(1, pcm.length, v.sr);
+        const d = b.getChannelData(0); for (let i = 0; i < pcm.length; i++) d[i] = pcm[i] / 32768;
+      }
       userSamples[key] = { buf: b, name: v.name };
       await saveSample(key, b, v.name).catch(() => {});
     }
@@ -397,13 +407,15 @@ function sessionFile(s) {
   // include the samples recorded into this session's kits, so the file is complete on another device
   const samples = {};
   for (const [key, u] of Object.entries(userSamples)) {
-    const d = u.buf.getChannelData(0), pcm = new Int16Array(d.length);
-    for (let i = 0; i < d.length; i++) pcm[i] = Math.max(-1, Math.min(1, d[i])) * 32767;
-    let bin = ""; const bytes = new Uint8Array(pcm.buffer);
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    samples[key] = { name: u.name, sr: u.buf.sampleRate, b64: btoa(bin) };
+    const f32 = [];
+    for (let c = 0; c < u.buf.numberOfChannels; c++) {
+      const bytes = new Uint8Array(u.buf.getChannelData(c).slice().buffer);
+      let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      f32.push(btoa(bin));
+    }
+    samples[key] = { name: u.name, sr: u.buf.sampleRate, f32 };
   }
-  return new Blob([JSON.stringify({ app: "royal-akai", version: 1, name: s.name, created: s.created, data: s.data, samples })], { type: "application/json" });
+  return new Blob([JSON.stringify({ app: "royal-akai", version: 2, name: s.name, created: s.created, data: s.data, samples })], { type: "application/json" });
 }
 
 function renderSessions() {
@@ -500,6 +512,35 @@ $("#clrAll").addEventListener("click", (e) => {
   if (b.textContent !== "Sure?") { b.textContent = "Sure?"; setTimeout(() => (b.textContent = "Clear all"), 2500); return; }
   seq.clear(); b.textContent = "Clear all"; uiDirty.grid = true; save();
 });
+
+// ---------- tempo from free playing (same method as the Ableton plugin, see tempo.js) ----------
+const tempo = { hits: [], live: false, smooth: null, lastLive: 0 };
+function tempoHit() {
+  const now = performance.now() / 1000;
+  tempo.hits.push(now);
+  while (tempo.hits.length && tempo.hits[0] < now - 20) tempo.hits.shift();
+  if (!tempo.live || now - tempo.lastLive < 0.5) return;
+  tempo.lastLive = now;
+  const r = detectTempo(tempo.hits, now, TEMPO.liveWindow);
+  if (!r || r.confidence < TEMPO.minConf) return;
+  tempo.smooth = tempo.smooth == null ? r.bpm : tempo.smooth + TEMPO.smooth * (r.bpm - tempo.smooth);
+  const b = Math.round(tempo.smooth);
+  if (Math.abs(b - seq.bpm) >= 1) setBpm(b);
+  $("#tempoInfo").textContent = `Live ${tempo.smooth.toFixed(1)}`;
+}
+$("#tempoSet").addEventListener("click", () => {
+  const now = performance.now() / 1000, r = detectTempo(tempo.hits, now, TEMPO.setWindow);
+  if (!r) { $("#tempoInfo").textContent = "Play at least 6 hits first"; return toast("Play freely for a few seconds, then press Set tempo"); }
+  if (r.confidence < TEMPO.minConf) { $("#tempoInfo").textContent = `Not sure (~${r.bpm.toFixed(1)})`; return toast("Not sure yet: play a steadier groove"); }
+  setBpm(r.rounded); tempo.smooth = r.bpm;
+  $("#tempoInfo").textContent = `Set ${r.bpm.toFixed(1)}`; toast(`Tempo ${r.rounded} BPM`);
+});
+$("#tempoLive").addEventListener("click", (e) => {
+  tempo.live = !tempo.live; tempo.smooth = tempo.live ? seq.bpm : null; press(e.currentTarget, tempo.live);
+  $("#tempoInfo").textContent = tempo.live ? "Live: play freely" : "";
+});
+$("#tempoX2").addEventListener("click", () => { setBpm(seq.bpm * 2); if (tempo.smooth) tempo.smooth = seq.bpm; });
+$("#tempoHalf").addEventListener("click", () => { setBpm(seq.bpm / 2); if (tempo.smooth) tempo.smooth = seq.bpm; });
 
 // ---------- kits ----------
 function buildKitList() {
@@ -740,21 +781,27 @@ $("#resetPad").addEventListener("click", async () => {
 }
 
 // ---------- Copy / paste a sound between browsers (Safari has Photos, MIDIWeb has MIDI) ----------
-const CLIP = "ROYALAKAI1";
+// text on the clipboard: ROYALAKAI2:rate:channels:name:16-bit interleaved (ROYALAKAI1 was mono, still pastes)
+const CLIP = "ROYALAKAI";
 function soundToText(buf, name) {
-  const d = buf.getChannelData(0), n = d.length;
-  const bytes = new Uint8Array(n * 2), dv = new DataView(bytes.buffer);
-  for (let i = 0; i < n; i++) dv.setInt16(i * 2, Math.max(-1, Math.min(1, d[i])) * 32767, true);
+  const nch = Math.min(2, buf.numberOfChannels), ch = [...Array(nch)].map((_, c) => buf.getChannelData(c)), n = ch[0].length;
+  const bytes = new Uint8Array(n * 2 * nch), dv = new DataView(bytes.buffer);
+  for (let i = 0; i < n; i++) for (let c = 0; c < nch; c++) dv.setInt16((i * nch + c) * 2, Math.max(-1, Math.min(1, ch[c][i])) * 32767, true);
   let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return `${CLIP}:${buf.sampleRate}:${encodeURIComponent(name)}:${btoa(bin)}`;
+  return `ROYALAKAI2:${buf.sampleRate}:${nch}:${encodeURIComponent(name)}:${btoa(bin)}`;
 }
 function textToSound(t) {
-  const m = /ROYALAKAI1:(\d+):([^:]*):([A-Za-z0-9+/=\s]+)/.exec(t || "");
-  if (!m) return null;
-  const bin = atob(m[3].replace(/\s+/g, "")), n = bin.length >> 1;
-  const buf = engine.ctx.createBuffer(1, Math.max(1, n), +m[1]), o = buf.getChannelData(0);
-  for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); if (v > 32767) v -= 65536; o[i] = v / 32768; }
-  return { buf, name: decodeURIComponent(m[2]) || "Paste" };
+  let m = /ROYALAKAI2:(\d+):(\d):([^:]*):([A-Za-z0-9+/=\s]+)/.exec(t || ""), sr, nch, name, b64;
+  if (m) [, sr, nch, name, b64] = m;
+  else { m = /ROYALAKAI1:(\d+):([^:]*):([A-Za-z0-9+/=\s]+)/.exec(t || ""); if (!m) return null; [, sr, name, b64] = m; nch = 1; }
+  nch = +nch;
+  const bin = atob(b64.replace(/\s+/g, "")), n = Math.floor(bin.length / 2 / nch);
+  const buf = engine.ctx.createBuffer(nch, Math.max(1, n), +sr);
+  for (let c = 0; c < nch; c++) {
+    const o = buf.getChannelData(c);
+    for (let i = 0; i < n; i++) { const k = (i * nch + c) * 2; let v = bin.charCodeAt(k) | (bin.charCodeAt(k + 1) << 8); if (v > 32767) v -= 65536; o[i] = v / 32768; }
+  }
+  return { buf, name: decodeURIComponent(name) || "Paste" };
 }
 function usePasted(t) {
   const s = textToSound(t);
@@ -1289,6 +1336,12 @@ topRoom(); addEventListener("resize", topRoom);
 // ---------- start ----------
 async function boot() {
   load();
+  engine.limiter = localStorage.getItem("royalakai.limiter") !== "0";
+  press($("#limiter"), engine.limiter);
+  $("#limiter").addEventListener("click", () => {
+    engine.setLimiter(!engine.limiter); localStorage.setItem("royalakai.limiter", engine.limiter ? "1" : "0");
+    press($("#limiter"), engine.limiter); toast(engine.limiter ? "Limiter on" : "Limiter off: the sound is untouched, watch the level");
+  });
   buildPads(); buildKnobs(); buildGrid(); buildKitList(); buildAssign();
   $("#kitName").textContent = KITS[state.kit].name;
   labelPads();

@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=16">
+<link rel="stylesheet" href="app.css?v=17">
 </head>
 <body>
 <div id="app">
@@ -47,6 +47,7 @@
           <button type="button" data-mode="all" aria-pressed="true">All pads</button>
           <button type="button" data-mode="pad" aria-pressed="false">Pad <span id="selPadNum">1</span></button>
         </span>
+        <button id="limiter" type="button" class="opt" aria-pressed="true">Limiter</button>
       </div>
     </section>
 
@@ -63,6 +64,13 @@
         <button id="copyPat" type="button" class="opt">Copy to next</button>
         <button id="clrRow" type="button" class="opt">Clear pad</button>
         <button id="clrAll" type="button" class="opt">Clear all</button>
+      </div>
+      <div class="row foot">
+        <button id="tempoSet" type="button" class="opt">Set tempo</button>
+        <button id="tempoLive" type="button" class="opt" aria-pressed="false">Live tempo</button>
+        <button id="tempoHalf" type="button" class="opt" aria-label="Half tempo">÷2</button>
+        <button id="tempoX2" type="button" class="opt" aria-label="Double tempo">×2</button>
+        <span id="tempoInfo" class="label right"></span>
       </div>
     </section>
 
@@ -187,7 +195,7 @@
       <div id="mapView" class="mapview"></div>
       <h2 class="section-label">Activity</h2>
       <div id="monitor" class="monitor"></div>
-      <p class="note">Royal Akai version 16</p>
+      <p class="note">Royal Akai version 17</p>
     </section>
   </main>
 
@@ -206,6 +214,6 @@
 
 <div id="learnBox" class="learnbox" hidden><span id="learnText"></span><button id="learnStop" type="button" class="opt">Done</button></div>
 
-<script type="module" src="js/app.js?v=16"></script>
+<script type="module" src="js/app.js?v=17"></script>
 </body>
 </html>

@@ -5,6 +5,7 @@
 // filter, resonance, echo and volume. Everything stays in IndexedDB.
 
 import { decode, extractByPlaying } from "./sampler.js";
+import { sampleF } from "./take.js";
 
 const CURRENT = "royalakai.song.current";
 export const FX_DEFAULT = { filter: 0.5, res: 0.15, echo: 0, vol: 0.8 };
@@ -270,7 +271,7 @@ export class Song {
     if (!b) {
       const n = tr.pcm.length / 2; b = this.ctx.createBuffer(2, Math.max(1, n), tr.sr);
       const L = b.getChannelData(0), R = b.getChannelData(1);
-      for (let i = 0; i < n; i++) { L[i] = tr.pcm[2 * i] / 32768; R[i] = tr.pcm[2 * i + 1] / 32768; }
+      for (let i = 0; i < n; i++) { L[i] = sampleF(tr.pcm, 2 * i); R[i] = sampleF(tr.pcm, 2 * i + 1); }
       this.bufCache.set(tr.id, b);
     }
     return b;
@@ -309,8 +310,8 @@ export class Song {
     const L = out.getChannelData(0), R = out.numberOfChannels > 1 ? out.getChannelData(1) : L;
     let peak = 0; for (let i = 0; i < L.length; i++) peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));
     const k = peak > 0.99 ? 0.99 / peak : 1; // never clip the file
-    const pcm = new Int16Array(L.length * 2);
-    for (let i = 0; i < L.length; i++) { pcm[2 * i] = L[i] * k * 32767; pcm[2 * i + 1] = R[i] * k * 32767; }
+    const pcm = new Float32Array(L.length * 2); // full resolution: the WAV is 24-bit
+    for (let i = 0; i < L.length; i++) { pcm[2 * i] = L[i] * k; pcm[2 * i + 1] = R[i] * k; }
     return { pcm, sr };
   }
   mix() { return this.render(); }

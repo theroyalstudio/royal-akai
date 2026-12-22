@@ -55,7 +55,7 @@ class Grab extends AudioWorkletProcessor {
   constructor() { super(); this.on = true; this.port.onmessage = () => { this.on = false; }; }
   process(inputs) {
     const i = inputs[0];
-    if (this.on && i && i.length) this.port.postMessage(i[0].slice(0));
+    if (this.on && i && i.length) this.port.postMessage(i.slice(0, 2).map((c) => c.slice(0)));
     return this.on;
   }
 }
@@ -84,8 +84,9 @@ export class Recorder {
     this.src = this.ctx.createMediaStreamSource(this.stream);
     this.node = new AudioWorkletNode(this.ctx, "grab", { numberOfOutputs: 0 });
     this.node.port.onmessage = (e) => {
-      this.chunks.push(e.data);
-      let m = 0; for (const x of e.data) m = Math.max(m, Math.abs(x)); this.peak = m;
+      const c = e.data[0]; // the mic: first channel
+      this.chunks.push(c);
+      let m = 0; for (const x of c) m = Math.max(m, Math.abs(x)); this.peak = m;
     };
     this.src.connect(this.node);
     this.startedAt = performance.now();
@@ -146,10 +147,14 @@ export function extractByPlaying(ctx, file, onProgress, maxSec = 60) {
       const total = Math.min(maxSec, v.duration || maxSec);
       const finish = () => {
         node.port.postMessage("stop"); s.disconnect();
-        const len = chunks.reduce((a, c) => a + c.length, 0);
+        const len = chunks.reduce((a, c) => a + c[0].length, 0);
         if (!len) return done(new Error("no sound in file"));
-        const b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0);
-        let o = 0; for (const c of chunks) { d.set(c, o); o += c.length; }
+        const nch = chunks.some((c) => c.length > 1) ? 2 : 1;
+        const b = ctx.createBuffer(nch, len, ctx.sampleRate);
+        for (let ch = 0; ch < nch; ch++) {
+          const d = b.getChannelData(ch);
+          let o = 0; for (const c of chunks) { d.set(c[ch] || c[0], o); o += c[0].length; }
+        }
         done(null, b);
       };
       v.ontimeupdate = () => { onProgress?.(v.currentTime / total); if (v.currentTime >= total) finish(); };
@@ -179,21 +184,22 @@ export function autoTrim(buf) {
   return [a / d.length, (b + 1) / d.length];
 }
 
+// the part between s and e (0..1), in stereo when the source is stereo, at its own sample rate
 export function crop(ctx, buf, s, e) {
-  const a = Math.floor(s * buf.length), b = Math.max(a + 64, Math.floor(e * buf.length));
-  const len = b - a;
-  const out = ctx.createBuffer(1, len, buf.sampleRate);
-  const o = out.getChannelData(0);
-  const chans = buf.numberOfChannels;
-  for (let c = 0; c < chans; c++) {
-    const d = buf.getChannelData(c);
-    for (let i = 0; i < len; i++) o[i] += d[a + i] / chans;
-  }
-  // short fades so the cut points don't click; then normalize
+  const a = Math.floor(s * buf.length), b = Math.min(buf.length, Math.max(a + 64, Math.floor(e * buf.length)));
+  const len = b - a, nch = Math.min(2, buf.numberOfChannels);
+  const out = ctx.createBuffer(nch, len, buf.sampleRate);
   const f = Math.min(len >> 2, Math.floor(buf.sampleRate * 0.003));
-  for (let i = 0; i < f; i++) { o[i] *= i / f; o[len - 1 - i] *= i / f; }
-  let peak = 0; for (const x of o) peak = Math.max(peak, Math.abs(x));
-  if (peak > 0) for (let i = 0; i < len; i++) o[i] *= 0.92 / peak;
+  let peak = 0;
+  for (let c = 0; c < nch; c++) {
+    const o = out.getChannelData(c);
+    o.set(buf.getChannelData(c).subarray(a, b));
+    // short fades so the cut points don't click
+    for (let i = 0; i < f; i++) { o[i] *= i / f; o[len - 1 - i] *= i / f; }
+    for (const x of o) peak = Math.max(peak, Math.abs(x));
+  }
+  // normalize, the same gain on both sides so the stereo picture stays
+  if (peak > 0) for (let c = 0; c < nch; c++) { const o = out.getChannelData(c); for (let i = 0; i < len; i++) o[i] *= 0.92 / peak; }
   return out;
 }
 
