@@ -24,15 +24,21 @@ await page.goto(`http://localhost:${port}/plugin/tools/_blank.html`);
 const kits = await page.evaluate(async () => {
   const { KITS, renderKit } = await import("/js/kits.js");
   const wav = (b) => {
-    const n = b.length, ch = b.numberOfChannels, sr = b.sampleRate;
-    const buf = new ArrayBuffer(44 + n * ch * 2), v = new DataView(buf);
+    // 24-bit PCM
+    const n = b.length, ch = b.numberOfChannels, sr = b.sampleRate, B = 3;
+    const buf = new ArrayBuffer(44 + n * ch * B), v = new DataView(buf);
     const s = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-    s(0, "RIFF"); v.setUint32(4, 36 + n * ch * 2, true); s(8, "WAVE"); s(12, "fmt ");
+    s(0, "RIFF"); v.setUint32(4, 36 + n * ch * B, true); s(8, "WAVE"); s(12, "fmt ");
     v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true); v.setUint32(24, sr, true);
-    v.setUint32(28, sr * ch * 2, true); v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true); s(36, "data"); v.setUint32(40, n * ch * 2, true);
+    v.setUint32(28, sr * ch * B, true); v.setUint16(32, ch * B, true); v.setUint16(34, 24, true); s(36, "data"); v.setUint32(40, n * ch * B, true);
     const d = [...Array(ch)].map((_, c) => b.getChannelData(c));
     let o = 44;
-    for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) { const x = Math.max(-1, Math.min(1, d[c][i])); v.setInt16(o, x < 0 ? x * 0x8000 : x * 0x7fff, true); o += 2; }
+    for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) {
+      const x = Math.max(-1, Math.min(1, d[c][i]));
+      let q = Math.round(x < 0 ? x * 0x800000 : x * 0x7fffff);
+      if (q < 0) q += 0x1000000;
+      v.setUint8(o, q & 255); v.setUint8(o + 1, (q >> 8) & 255); v.setUint8(o + 2, (q >> 16) & 255); o += 3;
+    }
     let str = ""; const u = new Uint8Array(buf);
     for (let i = 0; i < u.length; i += 0x8000) str += String.fromCharCode(...u.subarray(i, i + 0x8000));
     return btoa(str);

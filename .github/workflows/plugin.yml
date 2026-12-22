@@ -34,6 +34,9 @@ jobs:
           T=build/RoyalAkaiTest_artefacts/Release/RoyalAkaiTest
           "$T" test-out "$PWD/test-video.mp4"
 
+      - name: Same tempo as the web app
+        run: node plugin/tests/tempo-crosscheck.mjs test-out/tempo-cases.json
+
       - name: Sign (ad hoc) and package
         run: |
           A=build/RoyalAkai_artefacts/Release

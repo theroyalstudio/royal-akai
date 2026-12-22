@@ -44,6 +44,7 @@ target_sources(RoyalAkai PRIVATE
   Source/Fx.cpp
   Source/Kits.cpp
   Source/Sample.cpp
+  Source/Tempo.cpp
   Source/MediaLoader.cpp)
 
 if(APPLE)
@@ -76,7 +77,7 @@ if(RA_TESTS)
   target_sources(RoyalAkaiTest PRIVATE
     tests/TestMain.cpp
     Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Fx.cpp
-    Source/Kits.cpp Source/Sample.cpp Source/MediaLoader.cpp)
+    Source/Kits.cpp Source/Sample.cpp Source/Tempo.cpp Source/MediaLoader.cpp)
   if(APPLE)
     target_sources(RoyalAkaiTest PRIVATE Source/MediaLoaderMac.mm)
     target_link_libraries(RoyalAkaiTest PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreGraphics")

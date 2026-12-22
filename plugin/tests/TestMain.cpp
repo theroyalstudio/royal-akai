@@ -1,6 +1,7 @@
 // Royal Akai self-test. Usage: RoyalAkaiTest <outDir> [mediaFile]
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
+#include "../Source/Tempo.h"
 
 static int failures = 0;
 static void check (bool ok, const juce::String& what)
@@ -181,6 +182,75 @@ int main (int argc, char** argv)
                "state restores the user sounds");
         check (q.getKit() == p.getKit(), "state restores the kit");
     }
+
+    // 7. lossless path: compressor off, effects neutral, volume at unity -> the pad's samples come out untouched
+    {
+        RoyalAkaiProcessor q;
+        q.setPlayConfigDetails (0, 2, 44100, 512);
+        q.prepareToPlay (44100, 512);
+        auto set = [&] (const char* id, float v) { q.apvts.getParameter (id)->setValueNotifyingHost (v); };
+        set ("comp", 0.0f); set ("reverb", 0.0f); set ("delay", 0.0f); set ("volume", std::sqrt (1.0f / 1.3f));
+        renderNotes (q, {}, 44100); // let the smoothing settle
+        auto o = renderNotes (q, { { 0, juce::MidiMessage::noteOn (1, 36, (juce::uint8) 127) } }, 4096);
+        auto src = q.getPad (0);
+        float maxErr = 0;
+        for (int i = 0; i < 4096 && i < src->buf.getNumSamples(); ++i)
+            maxErr = std::max (maxErr, std::abs (o.getSample (0, i) - src->buf.getSample (0, i)));
+        check (maxErr < 1e-5f, "compressor off + neutral FX: sound passes untouched (max diff " + juce::String (maxErr, 8) + ")");
+
+        // sample rate conversion: a 44.1k sound in a 48k session keeps a 15 kHz tone clean
+        juce::AudioBuffer<float> tone (1, 44100);
+        for (int i = 0; i < 44100; ++i) tone.setSample (0, i, (float) (0.5 * std::sin (2.0 * juce::MathConstants<double>::pi * 15000.0 * i / 44100.0)));
+        auto rs = sample::resample (tone, 44100, 48000);
+        double err = 0, sig = 0;
+        for (int i = 2000; i < rs.getNumSamples() - 2000; ++i)
+        {
+            const double ref = 0.5 * std::sin (2.0 * juce::MathConstants<double>::pi * 15000.0 * i / 48000.0);
+            err += (rs.getSample (0, i) - ref) * (rs.getSample (0, i) - ref); sig += ref * ref;
+        }
+        const double snr = 10.0 * std::log10 (sig / std::max (1e-20, err));
+        check (snr > 80.0, "44.1k -> 48k at 15 kHz: " + juce::String (snr, 1) + " dB clean");
+    }
+
+    // 8. tempo detection (same cases as the web app's test)
+    {
+        juce::Random rnd (7);
+        juce::Array<juce::var> tempoCases;
+        auto run = [&] (double bpm, std::vector<double> pattern /* in beats */, double jitter, double bars = 3)
+        {
+            std::vector<double> t;
+            const double beat = 60.0 / bpm;
+            for (int b = 0; b < (int) bars; ++b)
+                for (double x : pattern) t.push_back (1.0 + (b * 4 + x) * beat + (rnd.nextDouble() * 2 - 1) * jitter);
+            const auto r = tempo::detect (t, t.back() + 0.01, tempo::setWindow);
+            juce::Array<juce::var> times;
+            for (double x : t) times.add (x);
+            auto* o = new juce::DynamicObject();
+            o->setProperty ("times", times); o->setProperty ("now", t.back() + 0.01);
+            o->setProperty ("bpm", r.bpm); o->setProperty ("confidence", r.confidence);
+            tempoCases.add (juce::var (o));
+            return r;
+        };
+        struct Case { const char* name; double bpm; std::vector<double> pat; double jitter; int expect; };
+        std::vector<Case> cases = {
+            { "92 eighths", 92, { 0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5 }, 0.012, 92 },
+            { "92 dotted", 92, { 0, 0.75, 1.5, 2, 2.75, 3.5 }, 0.012, 92 },
+            { "128 quarters", 128, { 0, 1, 2, 3 }, 0.012, 128 },
+            { "128 eighths", 128, { 0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5 }, 0.012, 128 },
+            { "140", 140, { 0, 1, 1.5, 2, 3, 3.5 }, 0.012, 140 },
+            { "170 reads as 85", 170, { 0, 1, 2, 3 }, 0.012, 85 },
+            { "sloppy 100 (20 ms)", 100, { 0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5 }, 0.020, 100 },
+        };
+        for (auto& c : cases)
+        {
+            const auto r = run (c.bpm, c.pat, c.jitter);
+            check (r.ok && std::abs (r.bpm - c.expect) <= 1, juce::String ("tempo ") + c.name + " -> " + juce::String (r.bpm) + " (conf " + juce::String (r.confidence, 2) + ")");
+        }
+        check (! tempo::detect ({ 1.0, 1.5, 2.0 }, 2.1, tempo::setWindow).ok, "tempo needs 6 hits");
+        // for the cross-check against the web app's js/tempo.js (plugin/tests/tempo-crosscheck.mjs)
+        outDir.getChildFile ("tempo-cases.json").replaceWithText (juce::JSON::toString (juce::var (tempoCases)));
+    }
+
     base.reset();
 
     std::cout << (failures ? "FAILED: " + juce::String (failures) : juce::String ("ALL OK")) << std::endl;

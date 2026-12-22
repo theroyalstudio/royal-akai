@@ -391,10 +391,45 @@ void RoyalAkaiEditor::paint (juce::Graphics& g)
     g.drawText (kn, kitName, juce::Justification::centred);
 
     g.setFont (label());
+    headButtons.clear();
+    auto headButton = [&] (juce::Rectangle<int> b, const juce::String& text, bool on, std::function<void()> fn)
+    {
+        g.setColour (on ? ink : quiet);
+        g.drawText (text, b, juce::Justification::centredLeft);
+        if (on) g.fillRect (b.getX(), b.getCentreY() + 8, juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), text), 1);
+        headButtons.push_back ({ b, std::move (fn) });
+    };
     loadBtn = top.removeFromRight (40);
     g.setColour (quiet);
     g.drawText ("LOAD", loadBtn, juce::Justification::centredRight);
-    statusArea = top.reduced (12, 0);
+    top.removeFromRight (16);
+    const bool comp = proc.apvts.getRawParameterValue ("comp")->load() > 0.5f;
+    headButton (top.removeFromRight (46), "COMP", comp, [this]
+    {
+        auto* p = proc.apvts.getParameter ("comp");
+        p->beginChangeGesture(); p->setValueNotifyingHost (p->getValue() > 0.5f ? 0.0f : 1.0f); p->endChangeGesture();
+        setStatus (p->getValue() > 0.5f ? "Compressor on" : "Compressor off: the sound passes untouched");
+        repaint();
+    });
+
+    // tempo: TEMPO 94  SET  x2  /2
+    top.removeFromLeft (24);
+    auto tb = top.removeFromLeft (230);
+    g.setColour (quiet);
+    g.drawText ("TEMPO", tb.removeFromLeft (52), juce::Justification::centredLeft);
+    g.setFont (font (15.0f));
+    const juce::String bpmText = liveBpm > 0 ? (liveConf >= tempo::minConfidence ? juce::String (liveBpm) : "~" + juce::String (liveBpm)) : juce::String ("-");
+    g.setColour (liveBpm > 0 && liveConf >= tempo::minConfidence ? ink : quiet);
+    g.drawText (bpmText, tb.removeFromLeft (40), juce::Justification::centredLeft);
+    g.setFont (label());
+    const double used = proc.setTempo.load();
+    headButton (tb.removeFromLeft (used > 0 ? 64 : 34), used > 0 ? "SET " + juce::String (juce::roundToInt (used)) : juce::String ("SET"), used > 0, [this] { setDetectedTempo(); });
+    tb.removeFromLeft (6);
+    headButton (tb.removeFromLeft (26), juce::CharPointer_UTF8 ("\xc3\x97" "2"), false, [this] { scaleTempo (2.0); });
+    headButton (tb.removeFromLeft (26), juce::CharPointer_UTF8 ("\xc3\xb7" "2"), false, [this] { scaleTempo (0.5); });
+
+    statusArea = top.reduced (8, 0);
+    g.setColour (quiet);
     g.drawText (status, statusArea, juce::Justification::centredRight, true);
 
     g.setColour (rule);
@@ -444,8 +479,9 @@ void RoyalAkaiEditor::mouseDown (const juce::MouseEvent& e)
     if (kitNext.contains (p)) { proc.setKit (proc.getKit() + 1); return; }
     if (kitName.contains (p) && n > 0) { kitMenu(); return; }
     if (loadBtn.contains (p)) { chooseFile (proc.selectedPad.load()); return; }
-    for (auto& b : barButtons)
-        if (b.first.contains (p)) { auto fn = b.second; fn(); return; }
+    for (auto* list : { &barButtons, &headButtons })
+        for (auto& b : *list)
+            if (b.first.contains (p)) { auto fn = b.second; fn(); return; }
 }
 
 void RoyalAkaiEditor::kitMenu()
@@ -725,8 +761,54 @@ void RoyalAkaiEditor::refreshPads()
     }
 }
 
+void RoyalAkaiEditor::updateTempo()
+{
+    // step 9: on every new hit, smooth towards the live estimate; show it when it moves 1 BPM or more
+    const auto hits = proc.recentHits();
+    if ((int) hits.size() == lastHitCount && ++tempoTick % 15 != 0) return;
+    const bool newHit = (int) hits.size() != lastHitCount;
+    lastHitCount = (int) hits.size();
+    const auto r = tempo::detect (hits, proc.clockNow(), tempo::liveWindow);
+    const int before = liveBpm;
+    if (r.bpm <= 0) { liveBpm = 0; liveSmooth = 0; liveConf = 0; }
+    else if (newHit || liveBpm == 0)
+    {
+        liveSmooth = liveSmooth <= 0 ? r.bpm : liveSmooth + 0.35 * (r.bpm - liveSmooth);
+        if (liveBpm == 0 || std::abs (liveSmooth - liveBpm) >= 1.0) liveBpm = juce::roundToInt (liveSmooth);
+        liveConf = r.confidence;
+    }
+    if (liveBpm != before) repaint (0, 0, getWidth(), 44);
+}
+
+void RoyalAkaiEditor::setDetectedTempo()
+{
+    const auto r = tempo::detect (proc.recentHits(), proc.clockNow(), tempo::setWindow);
+    if (! r.ok)
+    {
+        setStatus (r.bpm > 0 ? "Not sure yet, keep playing" : "Play at least 6 hits first");
+        return;
+    }
+    proc.setTempo.store (r.bpm);
+    juce::SystemClipboard::copyTextToClipboard (juce::String (r.bpm));
+    setStatus (juce::String (r.bpm) + " BPM copied. Paste it into Ableton's tempo");
+    repaint();
+}
+
+void RoyalAkaiEditor::scaleTempo (double k)
+{
+    double t = proc.setTempo.load();
+    if (t <= 0) t = liveBpm;
+    if (t <= 0) return;
+    t = juce::jlimit (60.0, 180.0, std::round (t * k));
+    proc.setTempo.store (t);
+    juce::SystemClipboard::copyTextToClipboard (juce::String ((int) t));
+    setStatus (juce::String ((int) t) + " BPM copied");
+    repaint();
+}
+
 void RoyalAkaiEditor::timerCallback()
 {
+    updateTempo();
     bool all = false;
     if (const int v = proc.padsVersion.load(); v != lastPadsVersion) { lastPadsVersion = v; refreshPads(); all = true; }
     if (const int k = proc.getKit(); k != lastKit) { lastKit = k; all = true; }

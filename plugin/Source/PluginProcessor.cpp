@@ -60,6 +60,7 @@ static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
         for (auto& k : knobKeys())
             if (k.perPad)
                 add (juce::String (k.id) + juce::String (p + 1), "Pad " + juce::String (p + 1) + " " + k.label, k.id, k.def);
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "comp", 1 }, "Compressor", true));
     return layout;
 }
 
@@ -86,6 +87,7 @@ RoyalAkaiProcessor::RoyalAkaiProcessor()
         decayP[(size_t) p] = apvts.getRawParameterValue ("decay" + juce::String (p + 1));
     }
     for (int i = 0; i < 9; ++i) gp[i] = apvts.getRawParameterValue (globalIds[i]);
+    compP = apvts.getRawParameterValue ("comp");
 
     setKit (0);
     startTimerHz (4);
@@ -100,7 +102,11 @@ bool RoyalAkaiProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 
 void RoyalAkaiProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    const bool changed = std::abs (sampleRate - sr) > 0.5;
     sr = sampleRate;
+    if (changed)
+        for (int i = 0; i < numPads; ++i)
+            if (auto s = getPad (i)) install (i, s);
     fx.prepare (sampleRate, samplesPerBlock);
     for (auto& v : voices) { v.active = false; }
 }
@@ -110,40 +116,39 @@ void RoyalAkaiProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 SamplePtr RoyalAkaiProcessor::getPad (int i) const
 {
     const juce::SpinLock::ScopedLockType l (padLock);
-    return pads[(size_t) i];
+    return pads[(size_t) i] != nullptr ? pads[(size_t) i]->src : SamplePtr();
 }
 
-void RoyalAkaiProcessor::retire (SamplePtr s)
+void RoyalAkaiProcessor::retire (PlayPtr s)
 {
     if (s != nullptr) graveyard.push_back (std::move (s));
 }
 
-void RoyalAkaiProcessor::setPad (int i, SamplePtr s, bool resetParams)
+void RoyalAkaiProcessor::install (int i, SamplePtr s)
 {
-    SamplePtr old;
+    auto play = sample::makePlay (std::move (s), sr);
+    PlayPtr old;
     {
         const juce::SpinLock::ScopedLockType l (padLock);
-        old = pads[(size_t) i];
-        pads[(size_t) i] = std::move (s);
+        old = std::move (pads[(size_t) i]);
+        pads[(size_t) i] = std::move (play);
     }
     retire (std::move (old));
+}
+
+void RoyalAkaiProcessor::setPad (int i, SamplePtr s, bool resetParams)
+{
+    install (i, std::move (s));
     if (resetParams)
-     for (auto& k : knobKeys())
-        if (k.perPad)
-            if (auto* p = param (k.id, i)) p->setValueNotifyingHost (k.def);
+        for (auto& k : knobKeys())
+            if (k.perPad)
+                if (auto* p = param (k.id, i)) p->setValueNotifyingHost (k.def);
     ++padsVersion;
 }
 
 void RoyalAkaiProcessor::revertPad (int i)
 {
-    auto s = kits::load (kit.load(), i);
-    SamplePtr old;
-    {
-        const juce::SpinLock::ScopedLockType l (padLock);
-        old = pads[(size_t) i];
-        pads[(size_t) i] = s;
-    }
-    retire (std::move (old));
+    install (i, kits::load (kit.load(), i));
     ++padsVersion;
 }
 
@@ -156,16 +161,16 @@ void RoyalAkaiProcessor::setKit (int k)
     for (int i = 0; i < numPads; ++i)
     {
         if (auto cur = getPad (i); cur != nullptr && cur->user) continue; // user sounds stay
-        auto s = kits::load (k, i);
-        SamplePtr old;
-        {
-            const juce::SpinLock::ScopedLockType l (padLock);
-            old = pads[(size_t) i];
-            pads[(size_t) i] = s;
-        }
-        retire (std::move (old));
+        install (i, kits::load (k, i));
     }
     ++padsVersion;
+}
+
+std::vector<double> RoyalAkaiProcessor::recentHits() const
+{
+    std::vector<double> out;
+    for (auto& h : hitTimes) if (const double t = h.load(); t > 0) out.push_back (t);
+    return out;
 }
 
 void RoyalAkaiProcessor::handleAsyncUpdate()
@@ -177,7 +182,7 @@ void RoyalAkaiProcessor::handleAsyncUpdate()
 void RoyalAkaiProcessor::timerCallback()
 {
     graveyard.erase (std::remove_if (graveyard.begin(), graveyard.end(),
-                                     [] (const SamplePtr& s) { return s.use_count() <= 1; }),
+                                     [] (const PlayPtr& s) { return s.use_count() <= 1; }),
                      graveyard.end());
 }
 
@@ -185,12 +190,13 @@ void RoyalAkaiProcessor::triggerPad (int i, float velocity) { pendingHit[(size_t
 
 void RoyalAkaiProcessor::preview (SamplePtr s)
 {
-    retire (s); // keeps it alive until the audio thread is done with it
-    SamplePtr old;
+    auto play = sample::makePlay (std::move (s), sr);
+    retire (play); // keeps it alive until the audio thread is done with it
+    PlayPtr old;
     {
         const juce::SpinLock::ScopedLockType l (padLock);
         old = std::move (pendingPreview);
-        pendingPreview = std::move (s);
+        pendingPreview = std::move (play);
     }
     retire (std::move (old));
 }
@@ -245,18 +251,19 @@ void RoyalAkaiProcessor::fade (Voice& v)
 
 void RoyalAkaiProcessor::startVoice (int pad, float vel)
 {
-    SamplePtr s;
+    PlayPtr s;
     {
         const juce::SpinLock::ScopedLockType l (padLock);
         s = pads[(size_t) pad];
     }
     selectedPad.store (pad);
     hits[(size_t) pad].fetch_add (1);
-    if (s == nullptr || s->buf.getNumSamples() < 2) return;
+    hitTimes[(size_t) (hitWrite.fetch_add (1) & 127)].store (clockNow() + 1e-9);
+    if (s == nullptr || s->data->getNumSamples() < 2) return;
 
-    const int n = s->buf.getNumSamples();
+    const int n = s->data->getNumSamples();
     const float pitch = pitchP[(size_t) pad]->load(), start = startP[(size_t) pad]->load(), decay = decayP[(size_t) pad]->load();
-    const double rate = std::pow (2.0, semis (pitch) / 12.0) * s->sampleRate / sr;
+    const double rate = std::pow (2.0, semis (pitch) / 12.0); // the sound is already at the host rate
     const double offset = start * n * 0.92;
     const double natural = (n - offset) / rate;
     const double len = decay >= 0.995f ? natural : std::max (0.02 * sr, natural * (0.03 + 0.97 * decay * decay));
@@ -289,18 +296,29 @@ void RoyalAkaiProcessor::startVoice (int pad, float vel)
     }
 }
 
-void RoyalAkaiProcessor::startPreview (const SamplePtr& s)
+void RoyalAkaiProcessor::startPreview (const PlayPtr& s)
 {
-    if (s == nullptr || s->buf.getNumSamples() < 2) return;
+    if (s == nullptr || s->data->getNumSamples() < 2) return;
     for (auto& v : voices) if (v.active && v.pad < 0) fade (v);
     Voice& v = freeVoice();
     v = Voice();
     v.active = true;
     v.s = s;
     v.pad = -1;
-    v.rate = s->sampleRate / sr;
+    v.rate = 1.0;
     v.amp = 0.9f;
-    v.endAt = (int) (s->buf.getNumSamples() / v.rate + 0.02 * sr);
+    v.endAt = (int) (s->data->getNumSamples() + 0.02 * sr);
+}
+
+// 4-point Hermite: smooth pitching; at whole positions it returns the sample itself,
+// so unpitched pads play the sound untouched.
+static inline float hermite (const float* d, int n, int i, float f)
+{
+    const float xm1 = d[i > 0 ? i - 1 : 0], x0 = d[i], x1 = d[i + 1 < n ? i + 1 : n - 1], x2 = d[i + 2 < n ? i + 2 : n - 1];
+    const float c1 = 0.5f * (x1 - xm1);
+    const float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
+    const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
+    return ((c3 * f + c2) * f + c1) * f + x0;
 }
 
 void RoyalAkaiProcessor::render (juce::AudioBuffer<float>& out, int start, int num)
@@ -311,7 +329,7 @@ void RoyalAkaiProcessor::render (juce::AudioBuffer<float>& out, int start, int n
     for (auto& v : voices)
     {
         if (! v.active) continue;
-        const auto& b = v.s->buf;
+        const auto& b = *v.s->data;
         const int n = b.getNumSamples();
         const float* c0 = b.getReadPointer (0);
         const float* c1 = b.getReadPointer (b.getNumChannels() > 1 ? 1 : 0);
@@ -324,8 +342,8 @@ void RoyalAkaiProcessor::render (juce::AudioBuffer<float>& out, int start, int n
             if (v.shortened && v.age > v.holdAt) { v.env *= v.decayMul; a *= v.env; }
             if (v.fadeLeft > 0) { v.fadeGain *= v.fadeMul; a *= v.fadeGain; --v.fadeLeft; }
             const float fr = (float) (v.pos - p0);
-            L[i] += (c0[p0] + (c0[p0 + 1] - c0[p0]) * fr) * a;
-            R[i] += (c1[p0] + (c1[p0 + 1] - c1[p0]) * fr) * a;
+            if (fr == 0.0f) { L[i] += c0[p0] * a; R[i] += c1[p0] * a; }
+            else { L[i] += hermite (c0, n, p0, fr) * a; R[i] += hermite (c1, n, p0, fr) * a; }
             v.pos += v.rate;
             ++v.age;
         }
@@ -373,9 +391,12 @@ void RoyalAkaiProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     FxParams fp;
     fp.cutoff = gp[0]->load(); fp.res = gp[1]->load(); fp.reverb = gp[2]->load(); fp.delay = gp[3]->load();
     fp.delayFb = gp[4]->load(); fp.volume = gp[5]->load(); fp.hp = gp[6]->load(); fp.drive = gp[7]->load(); fp.crush = gp[8]->load();
+    double hostBpm = 0;
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
-            if (auto bpm = pos->getBpm()) fp.bpm = *bpm;
+            if (auto bpm = pos->getBpm()) hostBpm = *bpm;
+    fp.bpm = hostBpm > 0 ? hostBpm : (setTempo.load() > 0 ? setTempo.load() : 120.0);
+    fp.comp = compP == nullptr || compP->load() > 0.5f;
 
     for (int i = 0; i < numPads; ++i)
     {
@@ -383,7 +404,7 @@ void RoyalAkaiProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         if (v >= 0.0f) startVoice (i, v);
     }
     {
-        SamplePtr pv;
+        PlayPtr pv;
         {
             const juce::SpinLock::ScopedLockType l (padLock);
             pv = pendingPreview;      // the UI keeps its own reference, so dropping ours here never frees
@@ -412,6 +433,7 @@ void RoyalAkaiProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     playingMask.store (mask);
 
     fx.process (buffer, fp);
+    samplesDone.fetch_add (n);
 }
 
 // ----- state: parameters, kit, knob choices and user sounds -----
@@ -454,9 +476,7 @@ void RoyalAkaiProcessor::setStateInformation (const void* data, int size)
     for (int i = 0; i < numPads; ++i)
         if (auto s = getPad (i); s != nullptr && s->user)
         {
-            const juce::SpinLock::ScopedLockType l (padLock);
-            retire (std::move (pads[(size_t) i]));
-            pads[(size_t) i].reset();
+            install (i, nullptr);
         }
     setKit ((int) root["kit"]);
     for (auto pad : root)
@@ -468,14 +488,7 @@ void RoyalAkaiProcessor::setStateInformation (const void* data, int size)
                 s->name = pad["name"].toString();
                 s->choke = (int) pad["choke"];
                 s->user = true;
-                const int i = juce::jlimit (0, numPads - 1, (int) pad["index"]);
-                SamplePtr old;
-                {
-                    const juce::SpinLock::ScopedLockType l (padLock);
-                    old = pads[(size_t) i];
-                    pads[(size_t) i] = s;
-                }
-                retire (std::move (old));
+                install (juce::jlimit (0, numPads - 1, (int) pad["index"]), s);
             }
     ++padsVersion;
 }

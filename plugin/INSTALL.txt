@@ -24,6 +24,19 @@ PLAYING IT WITH THE LPD8
 - Knobs for Pitch, Start and Decay act on the last pad you hit.
 - Click a knob's name to choose what it controls.
 
+TEMPO FROM YOUR PLAYING
+- Play the pads freely, no click. TEMPO at the top shows the BPM it hears (from the last 8 s).
+  A ~ in front means it isn't sure yet.
+- SET takes the last 12 s, and copies the BPM: click Ableton's tempo box and paste.
+  (A plug-in can't change Ableton's tempo itself.)
+- x2 and /2 fix half or double time. Same method as the web app, so both give the same number.
+- To analyse something you recorded, play the clip back through Royal Akai.
+
+SOUND QUALITY
+- Unpitched pads play your samples untouched. Pitching and sample rate conversion use high
+  quality interpolation. Your sounds are saved in the Ableton set at 24-bit.
+- COMP at the top switches the bus compressor. Off, with the effects at rest, nothing colours the sound.
+
 SAMPLING A VIDEO
 - Drag a video (mov, mp4) or sound from Finder, or a clip from Ableton, onto a pad.
   Its sound is on the pad straight away: the first sound in the file, up to 4 seconds.

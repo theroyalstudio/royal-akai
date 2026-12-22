@@ -10,6 +10,7 @@ struct FxParams
     float cutoff = 1, res = 0.1f, reverb = 0.15f, delay = 0, delayFb = 0.4f,
           volume = 0.8f, hp = 0, drive = 0, crush = 0;
     double bpm = 120;
+    bool comp = true;   // the bus compressor (off = the sound passes untouched after volume)
 };
 
 struct Biquad

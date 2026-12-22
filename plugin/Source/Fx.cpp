@@ -120,6 +120,9 @@ void Fx::process (juce::AudioBuffer<float>& buf, const FxParams& p)
         hp.highpass (hpF, 0.7, sr);
         lp.lowpass (lpF, q, sr);
         const float qStep = std::pow (0.5f, cBits - 1.0f);
+        // fully open filters pass the sound untouched (they keep running so turning them back on is smooth)
+        const bool lpOff = p.cutoff >= 0.999f && lpF >= std::min (cutoffHz, (float) sr / 2.0f - 100.0f) - 1.0f;
+        const bool hpOff = p.hp < 0.01f && hpF <= 10.5f;
 
         for (int j = 0; j < m; ++j)
         {
@@ -134,8 +137,10 @@ void Fx::process (juce::AudioBuffer<float>& buf, const FxParams& p)
                     count[ch] -= 1;
                     s = s * (1 - cMix) + hold[ch] * cMix;
                 }
-                s = hp.process (s, ch);
-                s = lp.process (s, ch);
+                const float h = hp.process (s, ch);
+                if (! hpOff) s = h;
+                const float lo = lp.process (s, ch);
+                if (! lpOff) s = lo;
                 x[ch] = s;
             }
             // sends
@@ -171,6 +176,7 @@ void Fx::process (juce::AudioBuffer<float>& buf, const FxParams& p)
     for (int i = 0; i < n; ++i)
     {
         const float l = L[i] * volNow, r = R[i] * volNow;
+        if (! p.comp) { L[i] = l; R[i] = r; compEnvDb = 0; continue; }
         const float lvl = juce::Decibels::gainToDecibels (std::max (std::abs (l), std::abs (r)), -100.0f);
         // soft-knee gain computer (threshold -8, knee 6, ratio 8)
         float over = lvl + 8.0f, red = 0;

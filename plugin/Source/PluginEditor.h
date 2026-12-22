@@ -120,11 +120,17 @@ private:
     std::array<int, 8> lastHits {};
     int lastPadsVersion = -1, lastKnobMoves = 0, lastSel = -1, lastKit = -1;
     juce::Rectangle<int> kitPrev, kitName, kitNext, loadBtn, statusArea, waveBar;
-    std::vector<std::pair<juce::Rectangle<int>, std::function<void()>>> barButtons;
+    std::vector<std::pair<juce::Rectangle<int>, std::function<void()>>> barButtons, headButtons;
+    // tempo detection (same method as the web app, see Tempo.h)
+    void updateTempo();
+    void setDetectedTempo();
+    void scaleTempo (double k);
+    int liveBpm = 0, lastHitCount = 0;
+    double liveSmooth = 0, liveConf = 0;
     juce::String status;
     std::unique_ptr<juce::FileChooser> chooser;
     SamplePtr previewing;
-    int frameJob = 0, loadJob = 0;
+    int frameJob = 0, loadJob = 0, tempoTick = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RoyalAkaiEditor)
 };
