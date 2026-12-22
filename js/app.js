@@ -4,7 +4,7 @@ import { Midi } from "./midi.js";
 import { Seq } from "./seq.js";
 import { Recorder, saveSample, loadSamples, deleteSample, autoTrim, crop, drawWave, decode, micError, extractByPlaying } from "./sampler.js";
 import { TakeRecorder, saveTake, listTakes, deleteTake, wavBlob, mp3Blob, takeMidi, patternMidi, midiBlob, shareFile, fileStamp } from "./take.js";
-import { Song } from "./song.js";
+import { Song, FX_KEYS, FX_DEFAULT, GROUP, filterLabel, fxAt, hasMoves } from "./song.js";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -81,6 +81,8 @@ function setParam(key, v) {
 }
 
 function turnKnob(i, v) {
+  // song mode: knobs 1-4 can play the effects of the song or a recorded track
+  try { if (songUI.knobs && i < 4 && song.project) { fxMove(FX_KEYS[i], v); return; } } catch {}
   setParam(state.knobs[i], v);
   if (engine.ctx) takeRec.cc(i, Math.min(1, Math.max(0, v)), engine.ctx.currentTime);
   knobHit(i);
@@ -89,6 +91,7 @@ function turnKnob(i, v) {
 function setBpm(b) {
   seq.bpm = Math.min(180, Math.max(60, Math.round(b)));
   engine.setBpm(seq.bpm);
+  try { song.setBpm(seq.bpm); } catch {}
   uiDirty.transport = true; uiDirty.knobs = true; save();
 }
 
@@ -99,6 +102,7 @@ function buildPads() {
   // LPD8 layout: top row is pads 5–8, bottom row pads 1–4
   for (const i of [4, 5, 6, 7, 0, 1, 2, 3]) {
     const p = el("div", "pad");
+    p.dataset.pad = i;
     p.style.setProperty("--c", PAD_COLORS[i]);
     p.innerHTML = `<span class="pn">${i + 1}</span><span class="pl"></span><span class="glow"></span><span class="mk"></span>`;
     p.addEventListener("pointerdown", (e) => {
@@ -575,6 +579,8 @@ function buildAssign() {
 }
 
 function setSample(buf, name) {
+  stopPreview();
+  smp.pad = null; // a new sound isn't on a pad yet
   smp.buf = buf; smp.name = name; smp.vs = 0; smp.ve = 1;
   [smp.s, smp.e] = autoTrim(buf);
   // long recordings (voice memos, videos): open zoomed on the first sound so trimming is easy
@@ -583,17 +589,25 @@ function setSample(buf, name) {
   renderWave();
 }
 
-async function assignSample(i) {
+// Undo: each entry is the pads' sounds from before one assignment (or one drop of several files)
+const undoStack = [];
+let undoBatch = null;
+async function assignSample(i, { retrim = false, play = true } = {}) {
   if (!smp.buf) { $("#recInfo").textContent = "Nothing to assign"; return; }
   if ((smp.e - smp.s) * smp.buf.duration > 30) { $("#recInfo").textContent = "Trim to 30 s or less"; return; }
   const out = crop(engine.ctx, smp.buf, smp.s, smp.e);
   const kit = KITS[state.kit], key = `${kit.id}:${i}`, name = smp.name + " " + (i + 1);
+  if (!retrim) {
+    const entry = { i, key, kit: state.kit, prev: userSamples[key] || null };
+    if (undoBatch) undoBatch.push(entry); else { undoStack.push([entry]); if (undoStack.length > 20) undoStack.shift(); }
+  }
+  smp.pad = i; // the trim view now edits this pad: moving S or E updates it
   userSamples[key] = { buf: out, name };
   engine.buffers[i] = out; engine.chokes[i] = null;
   engine.pad[i] = { pitch: 0.5, start: 0, decay: 1 };
   labelPads();
-  hit(i, 0.9, "touch");
-  $("#recInfo").textContent = `On pad ${i + 1}`;
+  if (play) hit(i, 0.9, "touch");
+  $("#recInfo").textContent = retrim ? `Pad ${i + 1} trimmed` : `On pad ${i + 1}`;
   try { await saveSample(key, out, name); } catch (e) { console.warn(e); $("#recInfo").textContent = `Pad ${i + 1}, not saved`; }
 }
 
@@ -619,25 +633,71 @@ async function loadFile(e) {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   return loadBlob(f);
 }
-async function loadBlob(f) {
+// the sound of any audio or video file the browser can open
+async function readSound(f) {
   engine.resume();
   const name = (f.name || "Sound").replace(/\.[^.]+$/, "").replace(/^(IMG|VID|RPReplay)_?/i, "").slice(0, 10) || "Sound";
   $("#recInfo").textContent = "Reading…";
-  try { setSample(await decode(engine.ctx, await f.arrayBuffer()), name); return; }
+  try { return { buf: await decode(engine.ctx, await f.arrayBuffer()), name }; }
   catch (err) { console.warn("decode failed, playing it instead", err); }
   // videos and some formats: play the file silently and capture its sound (up to a minute)
-  try {
-    const buf = await extractByPlaying(engine.ctx, f, (p) => ($("#recInfo").textContent = `Extracting ${Math.round(p * 100)}%`));
-    setSample(buf, name);
-  } catch (err) { console.warn(err); $("#recInfo").textContent = "Can't read that file"; }
+  try { return { buf: await extractByPlaying(engine.ctx, f, (p) => ($("#recInfo").textContent = `Extracting ${Math.round(p * 100)}%`)), name }; }
+  catch (err) { console.warn(err); $("#recInfo").textContent = "Can't read that file"; return null; }
 }
+async function loadBlob(f) {
+  const r = await readSound(f);
+  if (r) setSample(r.buf, r.name);
+}
+// drop straight onto a pad: auto-trimmed (first sound, 4 s at most for long files), on the pad, played once.
+// several files fill the pads in order from there. The trim view stays on the last one.
+async function dropOnPads(files, first) {
+  await start(); showTab("sample");
+  undoBatch = [];
+  let i = first, done = 0;
+  for (const f of files) {
+    if (i > 7) break;
+    const r = await readSound(f);
+    if (!r) continue;
+    setSample(r.buf, r.name);
+    await assignSample(i);
+    i++; done++;
+  }
+  if (undoBatch.length) undoStack.push(undoBatch);
+  undoBatch = null;
+  if (done > 1) $("#recInfo").textContent = `Pads ${first + 1} to ${first + done}`;
+}
+$("#undoPad").addEventListener("click", async () => {
+  const entry = undoStack.pop();
+  if (!entry) { $("#recInfo").textContent = "Nothing to undo"; return; }
+  let reload = false;
+  for (const { i, key, prev } of [...entry].reverse()) {
+    if (prev) { userSamples[key] = prev; await saveSample(key, prev.buf, prev.name).catch(() => {}); }
+    else { delete userSamples[key]; await deleteSample(key).catch(() => {}); }
+    reload = true;
+    if (smp.pad === i) smp.pad = null;
+  }
+  if (reload) applyKit(await getKit(state.kit));
+  $("#recInfo").textContent = entry.length > 1 ? `Pads ${entry[0].i + 1} to ${entry[entry.length - 1].i + 1} back` : `Pad ${entry[0].i + 1} back`;
+});
 $("#fileIn").addEventListener("change", loadFile);
 $("#galleryIn").addEventListener("change", loadFile);
 
+// Preview plays only the part between S and E, one at a time; tap again to stop
+let prevSrc = null;
+function stopPreview() {
+  if (!prevSrc) return;
+  try { prevSrc.onended = null; prevSrc.stop(); } catch {}
+  prevSrc = null; $("#prevBtn").textContent = "Preview";
+}
 $("#prevBtn").addEventListener("click", () => {
+  if (prevSrc) return stopPreview();
   if (!smp.buf) return; engine.resume();
-  const s = engine.ctx.createBufferSource(); s.buffer = smp.buf; s.connect(engine.input);
-  s.start(0, smp.s * smp.buf.duration, (smp.e - smp.s) * smp.buf.duration);
+  const c = engine.ctx, s = c.createBufferSource(); s.buffer = smp.buf; s.connect(engine.input);
+  const from = smp.s * smp.buf.duration, len = Math.max(0.02, (smp.e - smp.s) * smp.buf.duration), t = c.currentTime + 0.01;
+  s.start(t, from, len);
+  s.stop(t + len); // some iPhones ignore the length given to start(): stop it ourselves
+  s.onended = () => { if (prevSrc === s) { prevSrc = null; $("#prevBtn").textContent = "Preview"; } };
+  prevSrc = s; $("#prevBtn").textContent = "Stop";
 });
 function fmtSec(x) { return x >= 60 ? `${Math.floor(x / 60)}:${String(Math.round(x % 60)).padStart(2, "0")}` : `${x.toFixed(1)} s`; }
 $("#resetTrim").addEventListener("click", () => { if (smp.buf) { smp.s = 0; smp.e = 1; smp.vs = 0; smp.ve = 1; renderWave(); } });
@@ -647,7 +707,7 @@ $("#zoomBtn").addEventListener("click", () => {
   else { const pad = (smp.e - smp.s) * 0.25; smp.vs = Math.max(0, smp.s - pad); smp.ve = Math.min(1, smp.e + pad); }
   renderWave();
 });
-$("#trimBtn").addEventListener("click", () => { if (smp.buf) { [smp.s, smp.e] = autoTrim(smp.buf); renderWave(); } });
+$("#trimBtn").addEventListener("click", () => { if (smp.buf) { [smp.s, smp.e] = autoTrim(smp.buf); renderWave(); if (smp.pad != null) assignSample(smp.pad, { retrim: true, play: false }); } });
 $("#resetPad").addEventListener("click", async () => {
   const kit = KITS[state.kit], key = `${kit.id}:${state.sel}`;
   if (!userSamples[key]) { $("#recInfo").textContent = `Pad ${state.sel + 1} is the kit's own`; return; }
@@ -675,7 +735,7 @@ $("#resetPad").addEventListener("click", async () => {
     move(v);
   });
   wrap.addEventListener("pointermove", (e) => { if (which && wrap.hasPointerCapture(e.pointerId)) move(at(e)); });
-  const end = () => { which = null; };
+  const end = () => { if (which && smp.pad != null) assignSample(smp.pad, { retrim: true, play: false }); which = null; };
   wrap.addEventListener("pointerup", end); wrap.addEventListener("pointercancel", end);
 }
 
@@ -761,25 +821,63 @@ $("#pasteCancel").addEventListener("click", () => pasteBox(false));
 
 // ---------- song mode ----------
 const song = new Song(engine);
-const songUI = { rec: false, follow: false, lat: 0, restored: null };
+const songUI = { rec: false, follow: false, lat: 0, restored: null, fx: "song", knobs: localStorage.getItem("royalakai.songknobs") === "1" };
 const fmtT = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
 const TRACK_COLORS = PAD_COLORS;
 
 function songRestore() {
-  songUI.restored ||= song.restore().then((ok) => { renderSong(); renderTracks(); return ok; }).catch((e) => console.warn(e));
+  songUI.restored ||= song.restore().then(() => { song.setBpm(seq.bpm); renderSongAll(); }).catch((e) => console.warn(e));
   return songUI.restored;
 }
 
 function renderSong() {
   const has = !!song.buf;
-  $("#songEmpty").style.display = has ? "none" : "flex";
-  $("#songInfo").textContent = has ? `${song.name} · ${fmtT(song.duration)}` : "No song";
+  $("#songEmpty").style.display = has || song.tracks.length || song.playing ? "none" : "flex";
+  $("#songInfo").textContent = has ? `${song.name} · ${fmtT(song.duration)}` : "No song, empty timeline";
   $("#songPlay").textContent = song.playing ? "Stop" : "Play";
   $("#songRec").textContent = songUI.rec ? "Stop recording" : "Record track";
   $("#songRec").classList.toggle("live", songUI.rec);
   press($("#songFollow"), songUI.follow);
-  $("#songLevel").textContent = `Song level ${Math.round(song.level * 100)}%`;
   drawSong();
+}
+
+function renderSongAll() { renderProjects(); renderSong(); renderTracks(); renderFx(); }
+
+async function renderProjects() {
+  const all = await song.list();
+  const sel = $("#projSel"); sel.innerHTML = "";
+  for (const p of all) { const o = document.createElement("option"); o.value = p.id; o.textContent = p.name; o.selected = p.id === song.project?.id; sel.appendChild(o); }
+  if (document.activeElement !== $("#projName")) $("#projName").value = song.project?.name || "";
+}
+
+function renderFxDials() {
+  const fx = fxShown();
+  for (const d of $$(".fxrow .dial")) { const n = d.dataset.fx, v = fx[n]; d.querySelector("b").textContent = n === "filter" ? filterLabel(v) : Math.round((n === "vol" ? v / 0.8 : v) * 100) + "%"; }
+}
+function fxShown() { return songUI.pass?.live || song.fxNow(songUI.fx); }
+function renderFx() {
+  if (songUI.fx !== "song" && !song.tracks.find((t) => t.id === songUI.fx)) songUI.fx = "song";
+  const fx = fxShown();
+  const k = song.tracks.findIndex((t) => t.id === songUI.fx);
+  $("#fxTarget").textContent = k < 0 ? "the song" : song.tracks[k].name.toLowerCase();
+  for (const d of $$(".fxrow .dial")) {
+    const n = d.dataset.fx, v = fx[n];
+    d.querySelector("b").textContent = n === "filter" ? filterLabel(v) : Math.round((n === "vol" ? v / 0.8 : v) * 100) + "%";
+  }
+  const t = $("#fxTargets"); t.innerHTML = "";
+  const add = (key, label, color) => {
+    const b = el("button", null, label); b.type = "button"; if (color) b.style.color = color;
+    press(b, songUI.fx === key); b.addEventListener("click", () => { songUI.fx = key; renderFx(); renderTracks(); });
+    t.appendChild(b);
+  };
+  add("song", "Song");
+  song.tracks.forEach((tr, i) => add(tr.id, String(i + 1), TRACK_COLORS[i % 8]));
+  press($("#fxKnobs"), songUI.knobs);
+  const P = songUI.pass;
+  $("#movesRec").textContent = P ? "Stop moves" : "Record moves";
+  $("#movesRec").classList.toggle("live", !!P);
+  $("#movesInfo").textContent = P ? "Turn the dials or knobs" : hasMoves(song.movesOf(songUI.fx)) ? "Has moves" : "";
+  $("#loopRec").classList.toggle("live", !!seq.rec && songUI.follow && song.playing);
 }
 
 function drawSong() {
@@ -789,7 +887,7 @@ function drawSong() {
   const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
   const dur = song.duration; if (!dur) return;
   const lanes = song.tracks.length, laneH = lanes ? Math.min(8, 40 / lanes) : 0, waveH = h - lanes * (laneH + 2) - 4;
-  const pk = song.peaksFor(Math.floor(w));
+  const pk = song.peaksFor(Math.floor(w)) || [];
   g.fillStyle = "#5a5a5a";
   for (let x = 0; x < pk.length; x++) { const a = pk[x] * waveH * 0.48; g.fillRect(x, waveH / 2 - a, 1, Math.max(1, a * 2)); }
   song.tracks.forEach((tr, k) => {
@@ -805,24 +903,36 @@ function drawSong() {
   g.fillStyle = songUI.rec ? "#ff3b30" : "#fff"; g.fillRect(Math.round(x), 0, 1.5, h);
 }
 
+const stemCache = {};
 function renderTracks() {
   const list = $("#tracks"); list.innerHTML = "";
   if (!song.tracks.length) { list.appendChild(el("li", "empty", "No tracks yet. Press Record track and play the pads.")); return; }
   const base = (song.name || "Song").slice(0, 40);
   song.tracks.forEach((tr, k) => {
-    const li = el("li");
-    const end = tr.offset + tr.pcm.length / 2 / tr.sr, hits = tr.events.filter((e) => e.k === "n").length;
+    const li = el("li", songUI.fx === tr.id ? "sel" : null);
+    const end = tr.offset + tr.pcm.length / 2 / tr.sr, hits = `${tr.events.filter((e) => e.k === "n").length} hits${hasMoves(tr.moves) ? " · effect moves" : ""}`;
     li.innerHTML = `<span class="no" style="color:${TRACK_COLORS[k % 8]}">${k + 1}</span>
-      <div><p class="name">${esc(tr.name)}</p><p class="meta">${fmtT(Math.max(0, tr.offset))} to ${fmtT(end)} · ${esc(tr.kit || "")} · ${hits} hits</p></div>
+      <div><p class="name">${esc(tr.name)}</p><p class="meta">${fmtT(Math.max(0, tr.offset))} to ${fmtT(end)} · ${esc(tr.kit || "")} · ${hits}</p></div>
       <div class="acts"></div>`;
     const acts = li.querySelector(".acts");
+    li.querySelector(".name").addEventListener("click", () => { songUI.fx = songUI.fx === tr.id ? "song" : tr.id; renderFx(); renderTracks(); });
     const btn = (label, fn) => { const b = el("button", null, label); b.type = "button"; b.addEventListener("click", () => fn(b)); acts.appendChild(b); return b; };
     btn(tr.muted ? "Unmute" : "Mute", async () => {
       tr.muted = !tr.muted; await song.updateTrack(tr);
       if (song.playing) song.play(song.position);
       renderTracks(); drawSong();
     });
-    btn("WAV", () => shareFile(wavBlob(song.stem(tr)), `${base} ${tr.name}.wav`).then(reportShare));
+    btn(stemCache[tr.id] ? "Share WAV" : "WAV", async (b) => {
+      const fname = `${base} ${tr.name}.wav`;
+      if (stemCache[tr.id]) { const blob = stemCache[tr.id]; delete stemCache[tr.id]; b.textContent = "WAV"; return shareFile(blob, fname).then(reportShare); }
+      b.textContent = "WAV…";
+      try {
+        stemCache[tr.id] = wavBlob(await song.stem(tr));
+        b.textContent = "Share WAV";
+        // phones only open the share sheet straight from a tap: second tap shares
+        if (!navigator.canShare) { const blob = stemCache[tr.id]; delete stemCache[tr.id]; b.textContent = "WAV"; shareFile(blob, fname).then(reportShare); }
+      } catch (e) { console.warn(e); b.textContent = "WAV"; toast("WAV failed"); }
+    });
     btn("MIDI", () => {
       const off = tr.offset;
       const notes = tr.events.filter((e) => e.k === "n").map((e) => ({ ...e, t: Math.max(0, off + e.t) }));
@@ -831,7 +941,7 @@ function renderTracks() {
     });
     btn("Delete", async (b) => {
       if (b.textContent !== "Sure?") { b.textContent = "Sure?"; setTimeout(() => (b.textContent = "Delete"), 2500); return; }
-      await song.deleteTrack(tr); if (song.playing) song.play(song.position); renderTracks(); drawSong();
+      await song.deleteTrack(tr); if (song.playing) song.play(song.position); renderTracks(); renderFx(); drawSong();
     });
     list.appendChild(li);
   });
@@ -849,6 +959,8 @@ async function loadSong(f) {
 }
 
 function songPlay(from) {
+  if (songUI.pass) endPass();
+  song.setBpm(seq.bpm);
   song.play(from);
   if (songUI.follow) {
     // start the sequence on the next step of a grid counted from 0:00 of the song
@@ -860,15 +972,16 @@ function songPlay(from) {
   renderSong();
 }
 function songStop() {
+  if (songUI.pass) endPass();
   song.stop();
   if (songUI.follow && seq.playing) seq.stop();
   uiDirty.transport = true; uiDirty.grid = true;
   renderSong();
 }
-song.onEnd = () => { if (songUI.rec) stopTrack(); if (songUI.follow && seq.playing) seq.stop(); uiDirty.transport = true; renderSong(); };
+song.onEnd = () => { if (songUI.pass) endPass(song.duration); if (songUI.rec) stopTrack(); seq.rec = false; if (songUI.follow && seq.playing) seq.stop(); uiDirty.transport = true; renderSong(); };
 
 async function startTrack() {
-  if (!song.buf) return toast("Load a song first");
+  if (songUI.pass) endPass();
   if (takeRec.active) return toast("A take is recording");
   try { await takeRec.start(); } catch (e) { console.warn(e); return toast("Can't record here"); }
   songUI.rec = true; songUI.seqRan = seq.playing || songUI.follow;
@@ -889,13 +1002,12 @@ async function stopTrack() {
   const tr = { id: take.id, created: take.created, name: take.name, kit: take.kit, bpm: take.bpm, sr: take.sr, pcm: take.pcm, events: take.events, offset: song.timeAt(t0) - lat, lat, muted: false };
   const kept = await song.addTrack(tr);
   toast(kept ? `${tr.name} saved` : `${tr.name} kept until you close the app`);
-  renderTracks(); renderSong();
+  renderTracks(); renderSong(); renderFx();
 }
 
 $("#songIn").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) loadSong(f); });
 $("#songPlay").addEventListener("click", async () => {
   await start(); engine.resume(); await songRestore();
-  if (!song.buf) return toast("Load a song first");
   if (song.playing) { if (songUI.rec) await stopTrack(); songStop(); } else songPlay(song.pos);
 });
 $("#songRec").addEventListener("click", async () => {
@@ -908,24 +1020,97 @@ $("#songFollow").addEventListener("click", () => {
   if (song.playing && !songUI.rec) { if (songUI.follow) songPlay(song.position); else if (seq.playing) seq.stop(); }
   uiDirty.transport = true; renderSong();
 });
-$("#songLevel").addEventListener("click", () => {
-  const L = [1, 0.7, 0.5, 0.3, 0]; song.level = L[(L.indexOf(song.level) + 1) % L.length] ?? 1;
-  if (song.songGain) song.songGain.gain.value = song.level;
-  song.saveMeta(); renderSong();
+// ---------- song projects ----------
+async function leaveSong() { if (songUI.rec) await stopTrack(); songStop(); songUI.fx = "song"; }
+$("#projName").addEventListener("change", async (e) => { await song.rename(e.target.value.trim() || "Untitled"); renderProjects(); });
+$("#projName").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
+$("#projSel").addEventListener("change", async (e) => { await leaveSong(); await song.open(e.target.value); song.setBpm(seq.bpm); renderSongAll(); });
+$("#projNew").addEventListener("click", async () => {
+  await start(); await songRestore(); await leaveSong();
+  const n = (await song.list()).length + 1;
+  await song.create(`Song ${n}`); song.setBpm(seq.bpm); renderSongAll();
+  const f = $("#projName"); f.focus(); f.select();
 });
-$("#songRemove").addEventListener("click", async (e) => {
+$("#projDel").addEventListener("click", async (e) => {
   const b = e.currentTarget;
-  if (b.textContent !== "Sure?") { b.textContent = "Sure?"; setTimeout(() => (b.textContent = "Remove song"), 2500); return; }
-  b.textContent = "Remove song";
-  if (songUI.rec) await stopTrack();
-  songStop(); await song.remove(); renderSong();
+  if (b.textContent !== "Sure?") { b.textContent = "Sure?"; setTimeout(() => (b.textContent = "Delete"), 2500); return; }
+  b.textContent = "Delete";
+  await leaveSong(); await song.deleteProject(); song.setBpm(seq.bpm); renderSongAll(); toast("Song deleted");
 });
+
+// ---------- live effects on the song and tracks ----------
+for (const d of $$(".fxrow .dial")) {
+  const n = d.dataset.fx;
+  dragDial(d, () => fxShown()[n], (v) => fxMove(n, v), 0.005);
+}
+$("#fxKnobs").addEventListener("click", () => { songUI.knobs = !songUI.knobs; localStorage.setItem("royalakai.songknobs", songUI.knobs ? "1" : "0"); renderFx(); });
+$("#fxReset").addEventListener("click", () => { if (songUI.pass) return; for (const k of FX_KEYS) song.setFx(songUI.fx, k, FX_DEFAULT[k]); song.reschedule(songUI.fx); renderFx(); });
+
+// ---------- recording effect moves after playing ----------
+function fxMove(n, v) {
+  v = Math.min(1, Math.max(0, v));
+  const P = songUI.pass;
+  if (P && song.playing && P.key === songUI.fx) {
+    const g = GROUP[n];
+    if (!P.groups.has(g)) { P.groups.add(g); song.reschedule(P.key, P.groups); }
+    P.live[n] = v;
+    song.chain(P.key).set(P.live, song.bpm, engine.ctx.currentTime, new Set([g]));
+    const pts = (P.touched[n] ||= []), t = song.position, last = pts[pts.length - 1];
+    if (!last || Math.abs(last[1] - v) > 0.002 || t - last[0] > 0.05) pts.push([t, v]);
+  } else {
+    song.setFx(songUI.fx, n, v);
+    if (song.playing) song.reschedule(songUI.fx);
+  }
+  renderFx();
+}
+function startPass() {
+  if (songUI.rec) return toast("Stop recording the track first");
+  if (!song.playing) songPlay(song.pos);
+  songUI.pass = { key: songUI.fx, touched: {}, groups: new Set(), live: { ...song.fxNow(songUI.fx) } };
+  renderFx();
+}
+// keep what was played by hand between the first move and the end of the pass
+function endPass(stopT) {
+  const P = songUI.pass; if (!P) return;
+  songUI.pass = null;
+  const end = stopT ?? song.position, fx = song.fxOf(P.key);
+  const m = JSON.parse(JSON.stringify(song.movesOf(P.key) || {}));
+  let n = 0;
+  for (const [name, pts] of Object.entries(P.touched)) {
+    if (!pts.length) continue;
+    const a = pts[0][0], b = Math.max(end, pts[pts.length - 1][0]);
+    const old = m[name] || [], after = fxAt(fx, m, b + 0.0005)[name];
+    m[name] = [...old.filter((q) => q[0] < a), ...pts, [b + 0.001, after], ...old.filter((q) => q[0] > b + 0.001)];
+    n++;
+  }
+  if (n) { song.setMoves(P.key, m); toast("Moves saved"); }
+  song.reschedule(P.key);
+  renderFx(); renderTracks();
+}
+$("#movesRec").addEventListener("click", async () => { await start(); engine.resume(); await songRestore(); songUI.pass ? endPass() : startPass(); });
+$("#movesClear").addEventListener("click", (e) => {
+  const b = e.currentTarget;
+  if (!hasMoves(song.movesOf(songUI.fx))) return;
+  if (b.textContent !== "Sure?") { b.textContent = "Sure?"; setTimeout(() => (b.textContent = "Clear moves"), 2500); return; }
+  b.textContent = "Clear moves";
+  song.setMoves(songUI.fx, null); song.reschedule(songUI.fx); renderFx(); renderTracks();
+});
+
+// ---------- looper: the sequence over the song, adding what you play each time round ----------
+$("#loopRec").addEventListener("click", async () => {
+  await start(); engine.resume(); await songRestore();
+  if (seq.rec && songUI.follow && song.playing) { seq.rec = false; uiDirty.transport = true; renderFx(); return toast("Loop playing. Record track to keep it"); }
+  songUI.follow = true; seq.rec = true;
+  if (!song.playing || !seq.playing) songPlay(song.position);
+  uiDirty.transport = true; renderSong(); renderFx();
+});
+$("#loopClear").addEventListener("click", () => { seq.clear(); uiDirty.grid = true; save(); toast("Loop cleared"); });
 {
   // touch or drag on the song to move the play position
   const wrap = $(".songwrap");
   const at = (e) => { const r = wrap.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * song.duration; };
   let down = false;
-  wrap.addEventListener("pointerdown", (e) => { if (!song.buf || songUI.rec) return; e.preventDefault(); down = true; wrap.setPointerCapture(e.pointerId); song.pos = at(e); drawSong(); });
+  wrap.addEventListener("pointerdown", (e) => { if (!song.project || songUI.rec) return; e.preventDefault(); down = true; wrap.setPointerCapture(e.pointerId); song.pos = at(e); drawSong(); });
   wrap.addEventListener("pointermove", (e) => { if (down && !song.playing) { song.pos = at(e); drawSong(); } });
   const up = (e) => {
     if (!down) return; down = false;
@@ -937,7 +1122,7 @@ $("#songRemove").addEventListener("click", async (e) => {
 }
 const mixCache = {};
 async function mixFile(kind, b) {
-  if (!song.buf && !song.tracks.length) return toast("Load a song first");
+  if (!song.buf && !song.tracks.length) return toast("Nothing to mix yet");
   const name = `${(song.name || "Song").slice(0, 40)} mix`;
   if (mixCache[kind]) { const blob = mixCache[kind]; delete mixCache[kind]; b.textContent = kind === "mp3" ? "Mix MP3" : "Mix WAV"; return shareFile(blob, `${name}.${kind}`).then(reportShare); }
   b.textContent = "Mixing…";
@@ -955,6 +1140,7 @@ $("#mixMp3").addEventListener("click", (e) => mixFile("mp3", e.currentTarget));
 function songFrame() {
   if ($("#tab-song").classList.contains("on") && (song.playing || songUI.rec)) {
     drawSong();
+    if (songUI.pass || hasMoves(song.movesOf(songUI.fx))) renderFxDials();
     $("#songPos").textContent = `${fmtT(song.position)} / ${fmtT(song.duration)}`;
   }
   requestAnimationFrame(songFrame);
@@ -966,16 +1152,18 @@ requestAnimationFrame(songFrame);
   let depth = 0;
   const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
   document.addEventListener("dragenter", (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth++; document.body.classList.add("dropping"); });
-  document.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; document.body.classList.remove("dropping"); } });
-  document.addEventListener("dragover", (e) => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
+  document.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; document.body.classList.remove("dropping"); mark(null); } });
+  const mark = (pad) => padEls.forEach((p) => p.classList.toggle("dropto", p === pad));
+  document.addEventListener("dragover", (e) => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; mark(e.target.closest?.(".pad")); } });
   document.addEventListener("drop", async (e) => {
     if (!hasFiles(e)) return;
-    e.preventDefault(); depth = 0; document.body.classList.remove("dropping");
-    const f = [...e.dataTransfer.files][0]; if (!f) return;
+    e.preventDefault(); depth = 0; document.body.classList.remove("dropping"); mark(null);
+    const files = [...e.dataTransfer.files], f = files[0]; if (!f) return;
     await start();
     if (/\.json$/i.test(f.name)) { $("#sessFile").files = e.dataTransfer.files; $("#sessFile").dispatchEvent(new Event("change")); return; }
-    if ($("#tab-song").classList.contains("on")) return loadSong(f);
-    showTab("sample"); loadBlob(f);
+    const pad = e.target.closest?.(".pad");
+    if (!pad && $("#tab-song").classList.contains("on")) return loadSong(f);
+    dropOnPads(files.filter((x) => !/\.json$/i.test(x.name)), pad ? +pad.dataset.pad : state.sel);
   });
 }
 
@@ -1142,4 +1330,4 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !reloaded && !seq.playing && !takeRec.active) { reloaded = true; location.reload(); } });
 }
 
-window.__ra = { engine, seq, midi, state, hit, setParam, selectKit, takeRec, stopTake, song, songUI };
+window.__ra = { engine, seq, midi, state, hit, setParam, selectKit, takeRec, stopTake, song, songUI, turnKnob };

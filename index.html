@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=10">
+<link rel="stylesheet" href="app.css?v=16">
 </head>
 <body>
 <div id="app">
@@ -88,6 +88,7 @@
         <button id="trimBtn" type="button" class="opt">Auto trim</button>
         <button id="resetTrim" type="button" class="opt">Whole</button>
         <button id="resetPad" type="button" class="opt">Reset pad</button>
+        <button id="undoPad" type="button" class="opt">Undo</button>
         <button id="copySnd" type="button" class="opt">Copy</button>
         <button id="pasteSnd" type="button" class="opt">Paste</button>
       </div>
@@ -97,18 +98,24 @@
       </div>
       <div class="row"><span class="label">Put on pad</span><span id="assign" class="assign"></span></div>
       <p class="note">Photos takes the sound of a video from your gallery. Files opens sound files and voice memos (in Voice Memos tap ··· then Save to Files).</p>
-      <p class="note">On a computer, drag a video or sound file onto the page.</p>
+      <p class="note">On a computer, drag videos or sounds straight onto a pad: the first sound goes on it, ready to play. Drop several to fill the pads in order. Drop anywhere else for the selected pad. The waveform then edits that pad: move S or E and the pad updates. Undo puts the old sound back.</p>
       <p class="note">From the Photos app: open a video, tap Share, then Copy. Come back here and tap Paste. If that doesn't take, open this page in Safari, load the video with Photos, trim it and tap Copy, then Paste here. Nothing is uploaded.</p>
     </section>
 
     <section id="tab-song" class="panel">
+      <div class="row">
+        <input id="projName" class="field" type="text" placeholder="Song name" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-label="Song name">
+        <label class="opt kitname">Open<select id="projSel" aria-label="Open a song"></select></label>
+        <button id="projNew" type="button" class="opt">New</button>
+        <button id="projDel" type="button" class="opt">Delete</button>
+      </div>
       <div class="row">
         <label class="opt big">Load song<input id="songIn" type="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.aif,.aiff,.caf,.flac,.mov,.mp4" hidden></label>
         <span id="songInfo" class="label right">No song</span>
       </div>
       <div class="songwrap">
         <canvas id="songWave"></canvas>
-        <div class="waveempty" id="songEmpty">Load a long song, like a jam from your synth, or drag it here on a computer. Then record the pads over it: every recording becomes a new track, and the song itself is never touched.</div>
+        <div class="waveempty" id="songEmpty">Load a long song, like a jam from your synth, or drag it here on a computer, then record the pads over it. Or just press Record track: with no song, you record on an empty timeline. Every recording becomes a new track.</div>
       </div>
       <div class="row">
         <button id="songPlay" type="button" class="opt big">Play</button>
@@ -118,8 +125,25 @@
       </div>
       <div class="row">
         <button id="songFollow" type="button" class="opt" aria-pressed="false">Sequence locks to song</button>
-        <button id="songLevel" type="button" class="opt">Song level 100%</button>
-        <button id="songRemove" type="button" class="opt">Remove song</button>
+        <button id="loopRec" type="button" class="opt rec">Loop</button>
+        <button id="loopClear" type="button" class="opt">Clear loop</button>
+      </div>
+      <h2 class="section-label">Effects on <span id="fxTarget">the song</span></h2>
+      <div class="row fxrow">
+        <div class="dial" data-fx="filter"><b>Off</b><small>Filter</small></div>
+        <div class="dial" data-fx="res"><b>0%</b><small>Reso</small></div>
+        <div class="dial" data-fx="echo"><b>0%</b><small>Echo</small></div>
+        <div class="dial" data-fx="vol"><b>100%</b><small>Volume</small></div>
+      </div>
+      <div class="row">
+        <span id="fxTargets" class="opts"></span>
+        <button id="fxKnobs" type="button" class="opt" aria-pressed="false">LPD8 knobs 1–4 play these</button>
+        <button id="fxReset" type="button" class="opt">Reset</button>
+      </div>
+      <div class="row">
+        <button id="movesRec" type="button" class="opt big rec">Record moves</button>
+        <button id="movesClear" type="button" class="opt">Clear moves</button>
+        <span id="movesInfo" class="label right"></span>
       </div>
       <h2 class="section-label">Tracks</h2>
       <ol id="tracks" class="list"></ol>
@@ -127,6 +151,9 @@
         <button id="mixWav" type="button" class="opt">Mix WAV</button>
         <button id="mixMp3" type="button" class="opt">Mix MP3</button>
       </div>
+      <p class="note">Record moves: after you've recorded a track, pick it, press Record moves and turn the dials or the LPD8 knobs while it plays back. Your moves are kept on that track and play by themselves from then on. Do it again over any part to redo just that part.</p>
+      <p class="note">Loop: the sequence locks to the song and records what you play on the pads, going round and round so you can add more each pass (one bar, pattern A to D on the Seq tab). Press Loop again to stop adding; the loop keeps playing. Press Record track to put it on a track.</p>
+      <p class="note">Drag a dial up or down while it plays: the filter closes to the left of the middle and opens from the bottom on the right. Pick the song or a track number to choose what the dials change. With "LPD8 knobs" on, knobs 1 to 4 are filter, reso, echo and volume. Effects are saved and go into the mix and the WAVs.</p>
       <p class="note">Each track's WAV starts at 0:00 of the song, so in Ableton drop the song and every track at bar 1 and they line up. MIDI uses the tempo at the bottom, so set it to the song's tempo first. With "Sequence locks to song" on, the sequence starts in time with the song, counted from 0:00.</p>
     </section>
 
@@ -160,7 +187,7 @@
       <div id="mapView" class="mapview"></div>
       <h2 class="section-label">Activity</h2>
       <div id="monitor" class="monitor"></div>
-      <p class="note">Royal Akai version 10</p>
+      <p class="note">Royal Akai version 16</p>
     </section>
   </main>
 
@@ -179,6 +206,6 @@
 
 <div id="learnBox" class="learnbox" hidden><span id="learnText"></span><button id="learnStop" type="button" class="opt">Done</button></div>
 
-<script type="module" src="js/app.js?v=10"></script>
+<script type="module" src="js/app.js?v=16"></script>
 </body>
 </html>

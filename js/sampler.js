@@ -68,9 +68,17 @@ export class Recorder {
 
   async start() {
     if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error("no mic api"), { name: "NotSupportedError" });
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    });
+    // iPhone: the "playback" session (sound with the silent switch on) can't use the mic,
+    // so switch to play-and-record while recording, and back afterwards
+    const as = navigator.audioSession;
+    const want = { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } };
+    try { if (as) as.type = "play-and-record"; } catch {}
+    try { this.stream = await navigator.mediaDevices.getUserMedia(want); }
+    catch (e) {
+      if (!as || !/audiosession|audio session/i.test(e?.message || "")) { this.restoreSession(); throw e; }
+      try { as.type = "auto"; } catch {}
+      try { this.stream = await navigator.mediaDevices.getUserMedia(want); } catch (e2) { this.restoreSession(); throw e2; }
+    }
     grabReady ||= this.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([GRAB], { type: "application/javascript" })));
     await grabReady;
     this.src = this.ctx.createMediaStreamSource(this.stream);
@@ -100,6 +108,11 @@ export class Recorder {
     try { this.src?.disconnect(); } catch {}
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null; this.node = null;
+    this.restoreSession();
+  }
+
+  restoreSession() {
+    setTimeout(() => { try { if (navigator.audioSession && !this.stream) navigator.audioSession.type = "playback"; } catch {} }, 300);
   }
 }
 
