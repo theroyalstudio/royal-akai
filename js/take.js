@@ -10,11 +10,8 @@ class Tap extends AudioWorkletProcessor {
     if (outputs[0]) for (let c = 0; c < outputs[0].length; c++) outputs[0][c].fill(0);
     if (this.on && i && i.length) {
       const l = i[0], r = i[1] || i[0];
-      const out = new Int16Array(l.length * 2);
-      for (let n = 0; n < l.length; n++) {
-        out[2 * n] = Math.max(-1, Math.min(1, l[n])) * 32767;
-        out[2 * n + 1] = Math.max(-1, Math.min(1, r[n])) * 32767;
-      }
+      const out = new Float32Array(l.length * 2);
+      for (let n = 0; n < l.length; n++) { out[2 * n] = l[n]; out[2 * n + 1] = r[n]; }
       this.port.postMessage({ t: currentTime, pcm: out }, [out.buffer]);
     }
     return true;
@@ -34,7 +31,7 @@ export class TakeRecorder {
     const url = URL.createObjectURL(new Blob([TAP], { type: "application/javascript" }));
     await c.audioWorklet.addModule(url);
     this.node = new AudioWorkletNode(c, "tap", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: "explicit" });
-    this.e.comp.connect(this.node);
+    (this.e.out || this.e.comp).connect(this.node);
     // keep the node pulled by the graph without making a sound
     const mute = c.createGain(); mute.gain.value = 0;
     this.node.connect(mute).connect(c.destination);
@@ -62,7 +59,7 @@ export class TakeRecorder {
   stop(meta) {
     this.active = false;
     this.node.port.postMessage(false);
-    const pcm = new Int16Array(this.frames * 2);
+    const pcm = new Float32Array(this.frames * 2); // full resolution; saved as 24-bit WAV
     let o = 0; for (const ch of this.chunks) { pcm.set(ch, o); o += ch.length; }
     const t0 = this.t0 ?? this.startedAt;
     const events = this.events.map((ev) => ({ ...ev, t: Math.max(0, ev.t - t0) }));
@@ -98,15 +95,25 @@ export async function listTakes() {
 
 // ---------- encoders ----------
 
+// one stereo sample as -1..1, whether it was kept as float (new) or 16-bit (takes from before)
+export const sampleF = (pcm, i) => (pcm instanceof Float32Array ? pcm[i] : pcm[i] / 32768);
+
+// stereo WAV: 24-bit from full-resolution audio, 16-bit for older takes that were kept at 16
 export function wavBlob(take) {
-  const { pcm, sr } = take, bytes = pcm.length * 2;
+  const { pcm, sr } = take, deep = pcm instanceof Float32Array, bps = deep ? 3 : 2, bytes = pcm.length * bps;
   const b = new ArrayBuffer(44 + bytes), v = new DataView(b);
   const s = (o, str) => [...str].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
   s(0, "RIFF"); v.setUint32(4, 36 + bytes, true); s(8, "WAVE"); s(12, "fmt ");
   v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true);
-  v.setUint32(24, sr, true); v.setUint32(28, sr * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2 * bps, true); v.setUint16(32, 2 * bps, true); v.setUint16(34, bps * 8, true);
   s(36, "data"); v.setUint32(40, bytes, true);
-  new Int16Array(b, 44).set(pcm);
+  if (!deep) { new Int16Array(b, 44).set(pcm); return new Blob([b], { type: "audio/wav" }); }
+  const u = new Uint8Array(b, 44);
+  for (let i = 0, o = 0; i < pcm.length; i++, o += 3) {
+    let x = Math.round(Math.max(-1, Math.min(1, pcm[i])) * 8388607);
+    if (x < 0) x += 16777216;
+    u[o] = x & 255; u[o + 1] = (x >> 8) & 255; u[o + 2] = (x >> 16) & 255;
+  }
   return new Blob([b], { type: "audio/wav" });
 }
 
@@ -129,7 +136,7 @@ export async function mp3Blob(take, onProgress) {
   const parts = [];
   for (let i = 0; i < n; i += block) {
     const m = Math.min(block, n - i);
-    for (let k = 0; k < m; k++) { L[k] = pcm[2 * (i + k)]; R[k] = pcm[2 * (i + k) + 1]; }
+    for (let k = 0; k < m; k++) { L[k] = Math.max(-1, Math.min(1, sampleF(pcm, 2 * (i + k)))) * 32767; R[k] = Math.max(-1, Math.min(1, sampleF(pcm, 2 * (i + k) + 1))) * 32767; }
     const out = enc.encodeBuffer(m === block ? L : L.subarray(0, m), m === block ? R : R.subarray(0, m));
     if (out.length) parts.push(new Uint8Array(out));
     if (i % (block * 200) === 0) { onProgress?.(i / n); await new Promise((r) => setTimeout(r)); }

@@ -107,7 +107,12 @@ export class Engine {
       this.crusher = new AudioWorkletNode(c, "crusher", { outputChannelCount: [2] });
     } catch (e) { console.warn("crusher off", e); }
     if (this.crusher) this.sum.connect(this.crusher).connect(this.hp); else this.sum.connect(this.hp);
-    this.hp.connect(this.lp).connect(this.post).connect(this.master).connect(this.comp).connect(c.destination);
+    // out: after the limiter, or straight from the master when the limiter is off. Takes record from here.
+    this.out = c.createGain();
+    this.out.connect(c.destination);
+    this.comp.connect(this.out);
+    this.hp.connect(this.lp).connect(this.post).connect(this.master);
+    this.setLimiter(this.limiter ?? true);
 
     // reverb
     this.revSend = c.createGain();
@@ -190,6 +195,13 @@ export class Engine {
   }
 
   // vel is 0..1. when is AudioContext time (0 = now).
+  setLimiter(on) {
+    this.limiter = !!on;
+    if (!this.master) return;
+    try { this.master.disconnect(); } catch {}
+    this.master.connect(on ? this.comp : this.out);
+  }
+
   play(i, vel = 0.8, when = 0) {
     const c = this.ctx, buf = this.buffers[i];
     if (!c || !buf) return;
